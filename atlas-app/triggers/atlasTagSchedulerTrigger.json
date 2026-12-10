@@ -1,0 +1,15 @@
+{
+  "name": "atlasTagSchedulerTrigger",
+  "type": "SCHEDULED",
+  "config": {
+    "schedule": "*/15 * * * *"
+  },
+  "disabled": false,
+  "event_processors": {
+    "FUNCTION": {
+      "config": {
+        "function_name": "runScheduler"
+      }
+    }
+  }
+}

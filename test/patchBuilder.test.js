@@ -1,0 +1,102 @@
+'use strict';
+
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const { buildClusterPatch, isDedicatedCluster } = require('../src/patchBuilder');
+
+function sampleCluster(overrides) {
+  return Object.assign(
+    {
+      name: 'app-staging',
+      stateName: 'IDLE',
+      paused: false,
+      clusterType: 'REPLICASET',
+      backupEnabled: true,
+      pitEnabled: false,
+      diskSizeGB: 40,
+      replicationSpecs: [
+        {
+          zoneName: 'Zone 1',
+          regionConfigs: [
+            {
+              providerName: 'AWS',
+              regionName: 'US_EAST_1',
+              priority: 7,
+              electableSpecs: {
+                instanceSize: 'M10',
+                nodeCount: 3,
+                diskIOPS: 3000
+              },
+              autoScaling: {
+                compute: { enabled: false }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    overrides || {}
+  );
+}
+
+describe('patchBuilder', () => {
+  it('identifies dedicated vs shared M0/Flex clusters', () => {
+    assert.equal(isDedicatedCluster(sampleCluster()), true);
+    const m0 = sampleCluster({
+      replicationSpecs: [
+        { regionConfigs: [{ providerName: 'TENANT', backingProviderName: 'AWS', electableSpecs: { instanceSize: 'M0' } }] }
+      ]
+    });
+    assert.equal(isDedicatedCluster(m0), false);
+  });
+
+  it('builds pause/resume patches and detects no-ops', () => {
+    const resPause = buildClusterPatch(sampleCluster({ paused: false }), { type: 'pause' });
+    assert.equal(resPause.isNoOp, false);
+    assert.deepEqual(resPause.patch, { paused: true });
+
+    const resAlreadyPaused = buildClusterPatch(sampleCluster({ paused: true }), { type: 'pause' });
+    assert.equal(resAlreadyPaused.isNoOp, true);
+
+    const resResume = buildClusterPatch(sampleCluster({ paused: true }), { type: 'resume' });
+    assert.equal(resResume.isNoOp, false);
+    assert.deepEqual(resResume.patch, { paused: false });
+  });
+
+  it('deep-merges scale actions into replicationSpecs while preserving region metadata', () => {
+    const res = buildClusterPatch(sampleCluster(), {
+      type: 'scale',
+      instanceSize: 'M40',
+      diskSizeGB: 200,
+      electableNodes: 5,
+      autoScaling: { enabled: true, minInstanceSize: 'M20', maxInstanceSize: 'M60' }
+    });
+
+    assert.equal(res.isNoOp, false);
+    assert.equal(res.patch.diskSizeGB, 200);
+    const rc = res.patch.replicationSpecs[0].regionConfigs[0];
+    assert.equal(rc.providerName, 'AWS');
+    assert.equal(rc.regionName, 'US_EAST_1');
+    assert.equal(rc.priority, 7);
+    assert.equal(rc.electableSpecs.instanceSize, 'M40');
+    assert.equal(rc.electableSpecs.nodeCount, 5);
+    assert.equal(rc.autoScaling.compute.enabled, true);
+    assert.equal(rc.autoScaling.compute.minInstanceSize, 'M20');
+    assert.equal(rc.autoScaling.compute.maxInstanceSize, 'M60');
+  });
+
+  it('detects no-op when scale matches current cluster tier', () => {
+    const res = buildClusterPatch(sampleCluster(), { type: 'scale', instanceSize: 'M10' });
+    assert.equal(res.isNoOp, true);
+  });
+
+  it('builds dot-path arbitrary patch payloads', () => {
+    const res = buildClusterPatch(sampleCluster(), {
+      type: 'patch',
+      fields: { pitEnabled: true, 'biConnector.enabled': true, 'biConnector.readPreference': 'secondary' }
+    });
+    assert.equal(res.isNoOp, false);
+    assert.equal(res.patch.pitEnabled, true);
+    assert.deepEqual(res.patch.biConnector, { enabled: true, readPreference: 'secondary' });
+  });
+});

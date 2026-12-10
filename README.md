@@ -1,0 +1,118 @@
+# Atlas Tag Scheduler
+
+A 100% serverless, tag-driven **MongoDB Atlas cluster scheduler** running exclusively on **MongoDB Atlas Triggers & Functions**. Automatically **pause/resume**, **scale up/down**, and **modify cluster parameters** on repeatable or one-time schedules across your Atlas organization — with an auto-provisioned **M0 audit cluster**, **7-day upcoming event previews**, and **safe in-place upgrades**.
+
+---
+
+## Features
+- **Zero External Infrastructure:** Runs entirely on Atlas Scheduled Triggers & Functions.
+- **Pause, Resume, Scale & Arbitrary `PATCH`:** Supports tier scaling (`M10` ↔ `M80`), disk/IOPS, electable/RO/analytics nodes, auto-scaling bounds, and safe dot-path cluster parameters.
+- **Repeatable & One-Time Schedules:** `DAILY`, day-of-week (`MON-FRI`, `SAT+SUN`), day-of-month (`DOM 1+15`), and `ONCE YYYY-MM-DD HH.MM` with a pure-JS DST-aware timezone engine.
+- **7-Day Upcoming Events Preview:** Run `previewUpcomingEvents()` directly from the Atlas UI Function Console to inspect upcoming events, diffs, and warnings.
+- **M0 Audit & Idempotency State:** Auto-provisions a free M0 cluster in a dedicated `atlas-tag-scheduler` project to store `runs`, `executions`, and `locks` (with 90-day TTL indexes).
+- **Enterprise Security Guardrails:** Starts in `dryRun: true`, enforces `protectedTags` (e.g., `environment: production`), blocks destructive `patch` fields by default, and enforces `maxInstanceSize` / `maxDiskSizeGB` spend caps.
+
+---
+
+## Prerequisites & Least-Privilege RBAC
+
+We enforce **2-Credential Separation** so high-privilege keys are never stored inside Atlas Secrets:
+
+1. **Install-Time Credential (Local Only — Never Stored in Atlas):**
+   - A Programmatic API Key with `Organization Project Creator` (needed once to create the `atlas-tag-scheduler` project, M0 cluster, and Triggers app).
+2. **Runtime Credential (Stored in Atlas Secrets):**
+   - **Recommended:** An **OAuth2 Service Account** granted **only** `Organization Read Only` + `Project Cluster Manager` on the projects you want scheduled.
+   - **Legacy Alternative:** A Programmatic API Key (HTTP Digest) with the same least-privilege roles.
+
+---
+
+## Quick Start (Automated Installation)
+
+```bash
+git clone https://github.com/<your-org>/atlas-tag-scheduler.git
+cd atlas-tag-scheduler
+npm test
+npm run build
+npm run install:atlas
+```
+
+The installer will:
+1. Ask for your Cloud Provider (`AWS`, `AZURE`, or `GCP`) and show **only regions supported by both Atlas App Services and Atlas Free (M0)** (with an optional toggle for non-M0 regions offering nearest-M0 fallback or linking an existing cluster in the state project).
+2. Create (or reuse) the `atlas-tag-scheduler` project + M0 `scheduler-state` cluster.
+3. Deploy `runScheduler`, `previewUpcomingEvents`, `getAuditHistory`, Values, Secrets, and the 15-minute Scheduled Trigger (starting safely in **`dryRun: true`**).
+4. Print the **exact Atlas Functions Outbound IP addresses** and the official MongoDB documentation link ([Function Security Outbound IP Access](https://www.mongodb.com/docs/atlas/atlas-ui/triggers/functions/security)) so you can add them to your runtime Service Account / API Key IP Access List.
+
+> **Important (IP Access List):** Atlas enables *"Require IP Access List for the Atlas Administration API"* by default. Never disable this setting or use `0.0.0.0/0` — add only the Atlas Functions outbound IPs shown during installation to your runtime Service Account's API Access List.
+
+### Manual Atlas UI Installation
+If you prefer manual setup:
+1. Create a dedicated project (`atlas-tag-scheduler`) and an M0 cluster (`scheduler-state`).
+2. Under **Triggers → Linked Data Sources**, link `scheduler-state` as `mongodb-atlas`.
+3. Under **Values & Secrets**, create Secrets for `ATLAS_CLIENT_ID` & `ATLAS_CLIENT_SECRET` (or `ATLAS_PUBLIC_KEY` & `ATLAS_PRIVATE_KEY`), plus Values `ATLAS_ORG_ID`, `SCHEDULER_CONFIG`, `SCHEDULER_PRESETS`, and `SCHEDULER_VERSION`.
+4. Copy-paste the 3 built files from `atlas-app/functions/` (`runScheduler.js`, `previewUpcomingEvents.js`, `getAuditHistory.js`) into **Triggers → Functions**.
+5. Create a Scheduled Trigger (`*/15 * * * *`) pointing to `runScheduler`.
+
+---
+
+## Tag Syntax & Cookbook
+
+All tags strictly use Atlas-allowed characters (`A-Z`, `a-z`, `0-9`, space, `;`, `@`, `_`, `-`, `.`, `+`).
+
+### Control Tags
+| Tag Key | Example Value | Description |
+|---|---|---|
+| `sched_tz` | `America_New_York`, `Asia_Kolkata`, `UTC+05.30` | Cluster schedule timezone (default: `UTC`) |
+| `sched_enabled` | `true` / `false` | Kill switch for scheduling on this cluster |
+| `sched_dry_run` | `true` / `false` | Per-cluster dry-run override |
+| `sched_preset` | `weekday_dev` | Attach named profile(s) from `SCHEDULER_PRESETS` |
+
+### Rule Tags (`sched_<ruleName>` = `<when>@<action>`)
+| Use Case | Tag Key | Tag Value |
+|---|---|---|
+| Pause weekdays at 8 PM | `sched_night_off` | `MON-FRI 20.00@pause` |
+| Resume weekdays at 7:30 AM | `sched_morning_on` | `MON-FRI 07.30@resume` |
+| Scale up for business hours | `sched_peak_up` | `MON-FRI 08.30@scale M40;autoscale M20-M60` |
+| Scale down after hours | `sched_peak_down` | `MON-FRI 18.00@scale M10;autoscale off` |
+| One-time launch boost | `sched_launch` | `ONCE 2026-12-25 06.00 UTC@scale M60;disk 500` |
+| Enable PITR on 1st of month | `sched_pitr` | `DOM 1 02.00@patch backupEnabled true;pitEnabled true` |
+| Apply named JSON preset | `sched_custom` | `SAT 03.00@preset enable_pitr` |
+
+---
+
+## Previewing Upcoming Events & Audit History
+
+Open **Atlas UI → Triggers → Functions**, select the function, and run it in the Console:
+
+```javascript
+// Preview all scheduled events across the org for the next 7 days
+exports({ days: 7, outputTimezone: "America_New_York" })
+
+// Filter to a specific project or cluster
+exports({ days: 14, projectIds: ["<projectId>"], clusterNames: ["api-staging"] })
+```
+
+To inspect past executions from the M0 state cluster, run `getAuditHistory`:
+```javascript
+exports({ days: 7, status: "applied" })
+```
+
+---
+
+## Upgrading (`v1` → `v2+`) & Rollback
+
+Upgrades are **non-destructive** and never touch your Secrets, `SCHEDULER_PRESETS`, Trigger cadence, or M0 audit data:
+
+```bash
+git pull origin main
+npm test
+npm run build
+npm run upgrade -- --dry-run   # preview version jump, functions, and new config keys
+npm run upgrade                # atomic App Services draft deployment
+```
+
+**Rollback:** Use Atlas Triggers **Deployment History** in the Atlas UI, or run `git checkout v1.x.x && npm run build && npm run upgrade`.
+
+---
+
+## Terraform / IaC Note
+If you manage Atlas clusters with Terraform (`mongodbatlas_advanced_cluster`), add `lifecycle { ignore_changes = [paused, replication_specs] }` on scheduled clusters so `terraform apply` does not revert scheduled scaling/pausing.

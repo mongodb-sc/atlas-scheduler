@@ -1,0 +1,23 @@
+{
+  "name": "atlas-tag-scheduler",
+  "version": "1.0.0",
+  "description": "Serverless tag-driven MongoDB Atlas cluster scheduler running on Atlas Triggers & Functions with M0 audit state and 7-day event previews.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "build": "node scripts/build-functions.mjs",
+    "install:atlas": "node scripts/install.mjs",
+    "upgrade": "node scripts/upgrade.mjs"
+  },
+  "keywords": [
+    "mongodb",
+    "atlas",
+    "scheduler",
+    "tags",
+    "triggers",
+    "serverless"
+  ]
+}

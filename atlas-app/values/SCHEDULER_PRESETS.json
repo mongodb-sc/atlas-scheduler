@@ -1,0 +1,16 @@
+{
+  "weekday_dev": {
+    "type": "profile",
+    "rules": [
+      { "name": "dev_pause", "when": "MON-FRI 20.00", "action": "pause" },
+      { "name": "dev_resume", "when": "MON-FRI 07.30", "action": "resume" }
+    ]
+  },
+  "enable_pitr": {
+    "type": "patch",
+    "payload": {
+      "backupEnabled": true,
+      "pitEnabled": true
+    }
+  }
+}
