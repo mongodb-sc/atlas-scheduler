@@ -239,6 +239,61 @@ async function ensureRuntimeServiceAccount(api, orgId) {
   return { clientId: existing.clientId, secret: secret, created: false };
 }
 
+// ---------------------------------------------------------------------------
+// Grant runtime Service Account Project Cluster Manager across org projects
+// ---------------------------------------------------------------------------
+
+/**
+ * Filters org projects for automatic Project Cluster Manager grant.
+ * Always excludes the scheduler's own state project, plus any comma-separated
+ * project names or IDs provided by the operator.
+ */
+function selectProjectsForGrant(allProjects, { stateProjectId, excludeInput } = {}) {
+  const rawList = Array.isArray(excludeInput)
+    ? excludeInput
+    : String(excludeInput || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+  const excludeSet = new Set(rawList.map((s) => s.toLowerCase()));
+
+  const toGrant = [];
+  const excluded = [];
+  for (const p of allProjects || []) {
+    const idLower = String(p.id || '').toLowerCase();
+    const nameLower = String(p.name || '').toLowerCase();
+    if (p.id === stateProjectId || excludeSet.has(idLower) || excludeSet.has(nameLower)) {
+      excluded.push(p);
+    } else {
+      toGrant.push(p);
+    }
+  }
+  return { toGrant, excluded };
+}
+
+/**
+ * Invites the runtime Service Account to each target project with GROUP_CLUSTER_MANAGER.
+ * Treats HTTP 409 (already assigned) as idempotent success.
+ */
+async function grantServiceAccountToProjects(api, { clientId, projects }) {
+  const results = [];
+  for (const p of projects || []) {
+    try {
+      await api.post(`/groups/${p.id}/serviceAccounts/${clientId}:invite`, {
+        roles: ['GROUP_CLUSTER_MANAGER']
+      });
+      results.push({ id: p.id, name: p.name, status: 'granted' });
+    } catch (err) {
+      if (/\(409\)/.test(err.message) || /already/i.test(err.message)) {
+        results.push({ id: p.id, name: p.name, status: 'already_assigned' });
+      } else {
+        results.push({ id: p.id, name: p.name, status: 'failed', error: err.message });
+      }
+    }
+  }
+  return results;
+}
+
 module.exports = {
   TRIGGER_NAME,
   TRIGGER_SCHEDULE,
@@ -254,5 +309,7 @@ module.exports = {
   clearDraftForFreshApp,
   pollUntil,
   findInstallGaps,
-  ensureRuntimeServiceAccount
+  ensureRuntimeServiceAccount,
+  selectProjectsForGrant,
+  grantServiceAccountToProjects
 };

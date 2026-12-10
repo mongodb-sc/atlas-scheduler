@@ -15,7 +15,9 @@ const {
   clearDraftForFreshApp,
   pollUntil,
   findInstallGaps,
-  ensureRuntimeServiceAccount
+  ensureRuntimeServiceAccount,
+  selectProjectsForGrant,
+  grantServiceAccountToProjects
 } = require('../src/provisioning');
 
 describe('parseBundleVersion', () => {
@@ -382,5 +384,65 @@ describe('ensureRuntimeServiceAccount', () => {
       post: async () => ({ clientId: 'mdb_sa_id_2', secrets: [] })
     };
     await assert.rejects(ensureRuntimeServiceAccount(api, 'org1'), /no client ID\/secret was returned/);
+  });
+});
+
+describe('selectProjectsForGrant', () => {
+  const projects = [
+    { id: 'p_state', name: 'atlas-scheduler' },
+    { id: 'p_dev', name: 'dev-app' },
+    { id: 'p_prod', name: 'prod-app' },
+    { id: 'p_qa', name: 'qa-app' }
+  ];
+
+  it('always excludes the state project and applies name/ID exclusions case-insensitively', () => {
+    const res = selectProjectsForGrant(projects, {
+      stateProjectId: 'p_state',
+      excludeInput: 'PROD-APP, p_qa'
+    });
+    assert.deepEqual(res.toGrant.map((p) => p.id), ['p_dev']);
+    assert.deepEqual(res.excluded.map((p) => p.id), ['p_state', 'p_prod', 'p_qa']);
+  });
+
+  it('returns all non-state projects when exclusion list is empty', () => {
+    const res = selectProjectsForGrant(projects, {
+      stateProjectId: 'p_state',
+      excludeInput: ''
+    });
+    assert.deepEqual(res.toGrant.map((p) => p.id), ['p_dev', 'p_prod', 'p_qa']);
+  });
+});
+
+describe('grantServiceAccountToProjects', () => {
+  it('invites the Service Account with GROUP_CLUSTER_MANAGER and treats 409 as already_assigned', async () => {
+    const calls = [];
+    const api = {
+      post: async (path, body) => {
+        calls.push([path, body]);
+        if (path.includes('/p_existing/')) {
+          throw new Error('Atlas v2 POST failed (409): already assigned');
+        }
+        if (path.includes('/p_fail/')) {
+          throw new Error('Atlas v2 POST failed (403): forbidden');
+        }
+        return {};
+      }
+    };
+    const results = await grantServiceAccountToProjects(api, {
+      clientId: 'mdb_sa_id_1',
+      projects: [
+        { id: 'p_ok', name: 'dev' },
+        { id: 'p_existing', name: 'qa' },
+        { id: 'p_fail', name: 'locked' }
+      ]
+    });
+    assert.deepEqual(calls[0], [
+      '/groups/p_ok/serviceAccounts/mdb_sa_id_1:invite',
+      { roles: ['GROUP_CLUSTER_MANAGER'] }
+    ]);
+    assert.equal(results[0].status, 'granted');
+    assert.equal(results[1].status, 'already_assigned');
+    assert.equal(results[2].status, 'failed');
+    assert.match(results[2].error, /403/);
   });
 });

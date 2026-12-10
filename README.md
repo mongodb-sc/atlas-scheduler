@@ -48,6 +48,8 @@ The installer will:
 
 > **Important (IP Access List):** Atlas enables *"Require IP Access List for the Atlas Administration API"* by default. Never disable this setting or use `0.0.0.0/0` — add only the Atlas Functions outbound IPs shown during installation to your runtime Service Account's API Access List.
 
+> **Important (New Projects):** During installation, you can automatically grant the runtime Service Account (`atlas-scheduler-runtime`) the **Project Cluster Manager** role on all existing projects (with an optional exclusion filter). **Atlas Scheduler will not manage clusters in newly created projects** until you grant `atlas-scheduler-runtime` the **Project Cluster Manager** role on those new projects (or re-run `npm run install:atlas`).
+
 ### Manual Atlas UI Installation
 
 If you prefer manual setup:

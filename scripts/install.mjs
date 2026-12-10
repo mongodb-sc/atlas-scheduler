@@ -501,16 +501,82 @@ async function main() {
       });
     }
 
+    // 9. Optionally grant the runtime Service Account "Project Cluster Manager" across existing org projects.
+    let autoGrantedProjects = false;
+    if (runtimeClientId) {
+      const otherProjects = (existingGroups.results || []).filter((g) => g.id !== projectId);
+      if (otherProjects.length > 0) {
+        console.log(`Found ${otherProjects.length} other project(s) in this organization:`);
+        otherProjects.forEach((p) => console.log(`  - ${p.name} (${p.id})`));
+        const grantChoice = (
+          process.env.SCHEDULER_AUTO_GRANT_PROJECTS ||
+          (await rl.question(
+            '\nGrant runtime Service Account "Project Cluster Manager" on all projects now? [1] Yes (with optional exclusions), [2] No, grant manually [1]: '
+          )) ||
+          '1'
+        ).trim();
+
+        if (grantChoice === '1' || grantChoice.toLowerCase() === 'yes' || grantChoice.toLowerCase() === 'true') {
+          const excludeInput =
+            process.env.SCHEDULER_EXCLUDE_PROJECTS !== undefined
+              ? process.env.SCHEDULER_EXCLUDE_PROJECTS
+              : (await rl.question('Optional: comma-separated project names or IDs to exclude (press Enter for none): ')).trim();
+
+          const { toGrant, excluded } = P.selectProjectsForGrant(existingGroups.results || [], {
+            stateProjectId: projectId,
+            excludeInput
+          });
+          if (excluded.length > 0) {
+            console.log(`Excluding: ${excluded.map((p) => `${p.name} (${p.id})`).join(', ')}`);
+          }
+          if (toGrant.length === 0) {
+            console.log('No projects left to grant after exclusions.');
+          } else {
+            const grantResults = await P.grantServiceAccountToProjects(
+              {
+                post: (p, body) =>
+                  atlasV2DigestFetch(`${ATLAS_V2}${p}`, {
+                    method: 'POST',
+                    body,
+                    publicKey: installPub,
+                    privateKey: installPriv
+                  })
+              },
+              { clientId: runtimeClientId, projects: toGrant }
+            );
+            for (const r of grantResults) {
+              if (r.status === 'granted') {
+                console.log(`  granted          ${r.name} (${r.id})`);
+              } else if (r.status === 'already_assigned') {
+                console.log(`  already assigned ${r.name} (${r.id})`);
+              } else {
+                console.log(`  FAILED           ${r.name} (${r.id}): ${r.error}`);
+              }
+            }
+            autoGrantedProjects = true;
+          }
+        }
+      }
+    }
+
     if (ipsOk) {
-      console.log('Installation complete! The scheduler starts in dryRun: true mode for safety.');
+      console.log('\nInstallation complete! The scheduler starts in dryRun: true mode for safety.');
     } else {
-      console.log('Installation deployed, but the Service Account IP access list is NOT set. Runtime calls will fail until you run the curl above.');
+      console.log('\nInstallation deployed, but the Service Account IP access list is NOT set. Runtime calls will fail until you run the curl above.');
       process.exitCode = 1;
     }
     console.log('Next steps:');
-    console.log('  1. Grant the runtime Service Account "Project Cluster Manager" on each project you want scheduled.');
-    console.log('  2. Run previewUpcomingEvents() in the Atlas UI Function Console to inspect your 7-day schedule.');
-    console.log('  3. When ready for live mutations, set dryRun: false in the SCHEDULER_CONFIG Atlas Value.\n');
+    if (!autoGrantedProjects) {
+      console.log('  1. Grant the runtime Service Account "Project Cluster Manager" on each project you want scheduled.');
+      console.log('  2. Run previewUpcomingEvents() in the Atlas UI Function Console to inspect your 7-day schedule.');
+      console.log('  3. When ready for live mutations, set dryRun: false in the SCHEDULER_CONFIG Atlas Value.');
+    } else {
+      console.log('  1. Run previewUpcomingEvents() in the Atlas UI Function Console to inspect your 7-day schedule.');
+      console.log('  2. When ready for live mutations, set dryRun: false in the SCHEDULER_CONFIG Atlas Value.');
+    }
+    console.log(
+      `\nNote: Atlas Scheduler will NOT manage clusters in newly created projects until you grant the runtime Service Account (${P.RUNTIME_SA_NAME}) the "Project Cluster Manager" role on those new projects (or re-run npm run install:atlas).\n`
+    );
   } finally {
     rl.close();
   }
