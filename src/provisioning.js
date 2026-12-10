@@ -112,6 +112,29 @@ async function runInDeploymentDraft({ createDraft, discardDraft, deploy, apply, 
   return { draftId: draft._id, result: result };
 }
 
+/**
+ * Freshly created apps can already have a draft (App Services returns 409 DraftAlreadyExists
+ * on the first POST /drafts). For an app created in this run there is no user work to lose,
+ * so that draft is discarded. For a pre-existing app, a draft may hold unpublished changes,
+ * so this refuses and tells the operator what to do.
+ *
+ * @returns {Promise<{discarded: boolean, draftId: string|null}>}
+ */
+async function clearDraftForFreshApp({ getDraft, discardDraft, appWasCreatedThisRun }) {
+  const existing = await getDraft();
+  if (!existing || !existing._id) return { discarded: false, draftId: null };
+
+  if (!appWasCreatedThisRun) {
+    throw new Error(
+      `The existing app already has an open deployment draft (${existing._id}). It may contain ` +
+        'unpublished changes, so the installer will not discard it. Review it under Deployment in ' +
+        'the Atlas UI, then discard or deploy it and re-run.'
+    );
+  }
+  await discardDraft(existing);
+  return { discarded: true, draftId: existing._id };
+}
+
 // ---------------------------------------------------------------------------
 // Polling helper (e.g. wait for an M0 cluster to reach IDLE)
 // ---------------------------------------------------------------------------
@@ -194,7 +217,7 @@ async function ensureRuntimeServiceAccount(api, orgId) {
   if (!existing) {
     const sa = await api.post(`/orgs/${orgId}/serviceAccounts`, {
       name: RUNTIME_SA_NAME,
-      description: 'Least-privilege runtime Service Account for Atlas Scheduler (created by installer)',
+      description: 'Least-privilege runtime Service Account for Atlas Scheduler, created by the installer',
       roles: ['ORG_READ_ONLY'],
       secretExpiresAfterHours: RUNTIME_SA_SECRET_HOURS
     });
@@ -228,6 +251,7 @@ module.exports = {
   buildScheduledTriggerBody,
   upsertByName,
   runInDeploymentDraft,
+  clearDraftForFreshApp,
   pollUntil,
   findInstallGaps,
   ensureRuntimeServiceAccount

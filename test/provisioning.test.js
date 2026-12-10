@@ -12,6 +12,7 @@ const {
   buildScheduledTriggerBody,
   upsertByName,
   runInDeploymentDraft,
+  clearDraftForFreshApp,
   pollUntil,
   findInstallGaps,
   ensureRuntimeServiceAccount
@@ -209,6 +210,39 @@ describe('runInDeploymentDraft', () => {
   });
 });
 
+describe('clearDraftForFreshApp', () => {
+  it('discards the auto-created draft of an app this run just created', async () => {
+    const discarded = [];
+    const res = await clearDraftForFreshApp({
+      getDraft: async () => ({ _id: 'auto1', app: { name: 'Triggers' } }),
+      discardDraft: async (d) => discarded.push(d._id),
+      appWasCreatedThisRun: true
+    });
+    assert.deepEqual(res, { discarded: true, draftId: 'auto1' });
+    assert.deepEqual(discarded, ['auto1']);
+  });
+
+  it('does nothing when there is no draft', async () => {
+    const res = await clearDraftForFreshApp({
+      getDraft: async () => null,
+      discardDraft: async () => assert.fail('should not discard'),
+      appWasCreatedThisRun: true
+    });
+    assert.deepEqual(res, { discarded: false, draftId: null });
+  });
+
+  it('refuses to discard a draft on a pre-existing app (may hold unpublished work)', async () => {
+    await assert.rejects(
+      clearDraftForFreshApp({
+        getDraft: async () => ({ _id: 'user1' }),
+        discardDraft: async () => assert.fail('must not discard user work'),
+        appWasCreatedThisRun: false
+      }),
+      /already has an open deployment draft \(user1\).*will not discard it/s
+    );
+  });
+});
+
 describe('pollUntil', () => {
   it('returns the first truthy check result', async () => {
     let n = 0;
@@ -321,6 +355,10 @@ describe('ensureRuntimeServiceAccount', () => {
     assert.equal(posts[0][0], '/orgs/org1/serviceAccounts');
     assert.equal(posts[0][1].name, RUNTIME_SA_NAME);
     assert.deepEqual(posts[0][1].roles, ['ORG_READ_ONLY']);
+    // Atlas rejects name/description outside this set. Parentheses are not allowed.
+    const atlasText = /^[\p{L}\p{N}\-_.,' ]+$/u;
+    assert.match(posts[0][1].name, atlasText);
+    assert.match(posts[0][1].description, atlasText);
   });
 
   it('reuses an existing Service Account by name and mints a fresh secret', async () => {

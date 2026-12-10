@@ -347,6 +347,7 @@ async function main() {
     // 5. Triggers app (find by name only; never guess at an unrelated app).
     const apps = (await appServicesFetch(token, `/groups/${projectId}/apps?product=atlas`)) || [];
     let app = apps.find((a) => a.name === 'Triggers');
+    const appWasCreatedThisRun = !app;
     if (!app) {
       console.log(`\nCreating Atlas Triggers app in ${chosenRegion.id}...`);
       app = await appServicesFetch(token, `/groups/${projectId}/apps?product=atlas`, {
@@ -388,6 +389,19 @@ async function main() {
     const valuesApi = crud('values');
     const functionsApi = crud('functions');
     const triggersApi = crud('triggers');
+
+    // App Services can open a draft on a brand-new app (POST /drafts then returns 409).
+    // Discard only that auto-draft; never discard a draft on a pre-existing app.
+    const clearLeftover = await P.clearDraftForFreshApp({
+      getDraft: () =>
+        appServicesFetch(token, `${base}/drafts`).catch((err) => {
+          if (/\(404\)/.test(err.message)) return null;
+          throw err;
+        }),
+      discardDraft: (d) => appServicesFetch(token, `${base}/drafts/${d._id}`, { method: 'DELETE' }),
+      appWasCreatedThisRun
+    });
+    if (clearLeftover.discarded) console.log(`Discarded auto-created draft ${clearLeftover.draftId} on the new Triggers app.`);
 
     const draft = await P.runInDeploymentDraft({
       createDraft: () => appServicesFetch(token, `${base}/drafts`, { method: 'POST', body: {} }),
