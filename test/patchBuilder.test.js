@@ -90,6 +90,45 @@ describe('patchBuilder', () => {
     assert.equal(res.isNoOp, true);
   });
 
+  it('strips read-only effective* specs, 0-node analytics/readOnly specs, and STANDARD diskIOPS on scale', () => {
+    const liveCluster = {
+      name: 'test-m10',
+      replicationSpecs: [
+        {
+          id: 'rep1',
+          zoneId: 'z1',
+          zoneName: 'Zone 1',
+          regionConfigs: [
+            {
+              providerName: 'AWS',
+              regionName: 'AP_SOUTH_1',
+              priority: 7,
+              electableSpecs: { instanceSize: 'M10', nodeCount: 3, diskIOPS: 3000, diskSizeGB: 10, ebsVolumeType: 'STANDARD' },
+              readOnlySpecs: { instanceSize: 'M10', nodeCount: 0, diskIOPS: 3000, diskSizeGB: 10, ebsVolumeType: 'STANDARD' },
+              analyticsSpecs: { instanceSize: 'M10', nodeCount: 0, diskIOPS: 3000, diskSizeGB: 10, ebsVolumeType: 'STANDARD' },
+              effectiveElectableSpecs: { instanceSize: 'M10', nodeCount: 3 },
+              effectiveReadOnlySpecs: { instanceSize: 'M10', nodeCount: 0 },
+              effectiveAnalyticsSpecs: { instanceSize: 'M10', nodeCount: 0 }
+            }
+          ]
+        }
+      ]
+    };
+    const res = buildClusterPatch(liveCluster, { type: 'scale', instanceSize: 'M20' });
+    assert.equal(res.isNoOp, false);
+    const spec = res.patch.replicationSpecs[0];
+    assert.equal(spec.id, undefined);
+    assert.equal(spec.zoneId, undefined);
+    const rc = spec.regionConfigs[0];
+    assert.equal(rc.electableSpecs.instanceSize, 'M20');
+    assert.equal(rc.electableSpecs.diskIOPS, undefined);
+    assert.equal(rc.readOnlySpecs, undefined);
+    assert.equal(rc.analyticsSpecs, undefined);
+    assert.equal(rc.effectiveElectableSpecs, undefined);
+    assert.equal(rc.effectiveReadOnlySpecs, undefined);
+    assert.equal(rc.effectiveAnalyticsSpecs, undefined);
+  });
+
   it('builds dot-path arbitrary patch payloads', () => {
     const res = buildClusterPatch(sampleCluster(), {
       type: 'patch',

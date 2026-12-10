@@ -900,6 +900,51 @@ function getDotPath(obj, dotPath) {
   return cur;
 }
 
+function sanitizeNodeSpecForPatch(spec, keepDiskIops) {
+  if (!spec) return undefined;
+  const out = cloneDeep(spec);
+  // On STANDARD EBS volumes, Atlas rejects or mismatches diskIOPS when scaling tiers unless explicitly requested.
+  if (!keepDiskIops && out.ebsVolumeType === 'STANDARD') {
+    delete out.diskIOPS;
+  }
+  return out;
+}
+
+function sanitizeReplicationSpecsForPatch(specs, action) {
+  return (specs || []).map(function (spec) {
+    const cleanSpec = cloneDeep(spec);
+    delete cleanSpec.id;
+    delete cleanSpec.zoneId;
+    cleanSpec.regionConfigs = (cleanSpec.regionConfigs || []).map(function (rc) {
+      const cleanRc = cloneDeep(rc);
+      // Strip read-only effective* specs returned by GET /clusters
+      delete cleanRc.effectiveElectableSpecs;
+      delete cleanRc.effectiveReadOnlySpecs;
+      delete cleanRc.effectiveAnalyticsSpecs;
+
+      if (cleanRc.electableSpecs) {
+        cleanRc.electableSpecs = sanitizeNodeSpecForPatch(cleanRc.electableSpecs, action && action.diskIOPS !== undefined);
+      }
+      if (cleanRc.readOnlySpecs) {
+        if ((cleanRc.readOnlySpecs.nodeCount || 0) === 0 && !(action && action.readOnlyNodes !== undefined)) {
+          delete cleanRc.readOnlySpecs;
+        } else {
+          cleanRc.readOnlySpecs = sanitizeNodeSpecForPatch(cleanRc.readOnlySpecs, false);
+        }
+      }
+      if (cleanRc.analyticsSpecs) {
+        if ((cleanRc.analyticsSpecs.nodeCount || 0) === 0 && !(action && action.analyticsNodes !== undefined)) {
+          delete cleanRc.analyticsSpecs;
+        } else {
+          cleanRc.analyticsSpecs = sanitizeNodeSpecForPatch(cleanRc.analyticsSpecs, false);
+        }
+      }
+      return cleanRc;
+    });
+    return cleanSpec;
+  });
+}
+
 function buildClusterPatch(cluster, action) {
   if (action.type === 'pause') {
     const isNoOp = Boolean(cluster.paused) === true;
@@ -1020,7 +1065,7 @@ function buildClusterPatch(cluster, action) {
     }
 
     if (specsChanged) {
-      patch.replicationSpecs = specs;
+      patch.replicationSpecs = sanitizeReplicationSpecsForPatch(specs, action);
       changed = true;
     }
 
