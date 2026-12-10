@@ -122,13 +122,32 @@ async function configureOutboundIps({ orgId, clientId, appRegionId, publicKey, p
 
   const entries = buildBulkAccessListEntries(ips);
   try {
+    // Check existing access list so re-runs only add missing IPs (avoids 409 ADDRESS_ALREADY_IN_ACCESS_LIST).
+    const existingResp = await atlasV2DigestFetch(
+      `${ATLAS_V2}/orgs/${orgId}/serviceAccounts/${clientId}/accessList?itemsPerPage=500`,
+      { publicKey, privateKey }
+    ).catch(() => ({ results: [] }));
+    const existingSet = new Set();
+    for (const r of existingResp.results || []) {
+      if (r.cidrBlock) existingSet.add(r.cidrBlock);
+      if (r.ipAddress) {
+        existingSet.add(r.ipAddress);
+        existingSet.add(`${r.ipAddress}/32`);
+      }
+    }
+    const missing = entries.filter((e) => !existingSet.has(e.cidrBlock || e.ipAddress));
+    if (missing.length === 0) {
+      console.log(`All ${entries.length} IP(s) are already in Service Account ${clientId}'s API access list.`);
+      console.log('============================================================\n');
+      return true;
+    }
     await atlasV2DigestFetch(`${ATLAS_V2}/orgs/${orgId}/serviceAccounts/${clientId}/accessList`, {
       method: 'POST',
-      body: entries,
+      body: missing,
       publicKey,
       privateKey
     });
-    console.log(`Bulk-added ${entries.length} IP(s) to Service Account ${clientId}'s API access list.`);
+    console.log(`Bulk-added ${missing.length} new IP(s) (${entries.length - missing.length} already present) to Service Account ${clientId}'s API access list.`);
     console.log('============================================================\n');
     return true;
   } catch (err) {
