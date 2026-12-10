@@ -122,6 +122,11 @@ describe('patchBuilder', () => {
     const rc = spec.regionConfigs[0];
     assert.equal(rc.electableSpecs.instanceSize, 'M20');
     assert.equal(rc.electableSpecs.diskIOPS, undefined);
+    // Atlas rejected diskSizeGB on a tier change (live test, 2026-12-11). Only send what changes.
+    assert.equal(rc.electableSpecs.diskSizeGB, undefined);
+    assert.equal(rc.electableSpecs.ebsVolumeType, undefined);
+    assert.deepEqual(Object.keys(rc.electableSpecs).sort(), ['instanceSize', 'nodeCount']);
+    assert.equal(rc.autoScaling, undefined, 'autoScaling is not re-sent unless the action changes it');
     assert.equal(rc.readOnlySpecs, undefined);
     assert.equal(rc.analyticsSpecs, undefined);
     assert.equal(rc.effectiveElectableSpecs, undefined);

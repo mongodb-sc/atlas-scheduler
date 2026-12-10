@@ -900,48 +900,38 @@ function getDotPath(obj, dotPath) {
   return cur;
 }
 
-function sanitizeNodeSpecForPatch(spec, keepDiskIops) {
-  if (!spec) return undefined;
-  const out = cloneDeep(spec);
-  // On STANDARD EBS volumes, Atlas rejects or mismatches diskIOPS when scaling tiers unless explicitly requested.
-  if (!keepDiskIops && out.ebsVolumeType === 'STANDARD') {
-    delete out.diskIOPS;
-  }
+// Atlas PATCH is partial at the field level, but it rejects GET-shaped specs (effective*, zoneId,
+// diskIOPS/diskSizeGB/ebsVolumeType on tier changes, 0-node specs). Send only what the action changes.
+function minimalElectableSpec(spec, action) {
+  const out = { instanceSize: spec.instanceSize };
+  if (spec.nodeCount !== undefined) out.nodeCount = spec.nodeCount;
+  if (action && action.diskIOPS !== undefined && spec.diskIOPS !== undefined) out.diskIOPS = action.diskIOPS;
   return out;
 }
 
 function sanitizeReplicationSpecsForPatch(specs, action) {
+  const wantsAnalytics = Boolean(action && action.analyticsNodes !== undefined);
+  const wantsReadOnly = Boolean(action && action.readOnlyNodes !== undefined);
   return (specs || []).map(function (spec) {
-    const cleanSpec = cloneDeep(spec);
-    delete cleanSpec.id;
-    delete cleanSpec.zoneId;
-    cleanSpec.regionConfigs = (cleanSpec.regionConfigs || []).map(function (rc) {
-      const cleanRc = cloneDeep(rc);
-      // Strip read-only effective* specs returned by GET /clusters
-      delete cleanRc.effectiveElectableSpecs;
-      delete cleanRc.effectiveReadOnlySpecs;
-      delete cleanRc.effectiveAnalyticsSpecs;
+    const regionConfigs = (spec.regionConfigs || []).map(function (rc) {
+      const out = { providerName: rc.providerName, regionName: rc.regionName };
+      if (rc.priority !== undefined) out.priority = rc.priority;
+      if (rc.electableSpecs) out.electableSpecs = minimalElectableSpec(rc.electableSpecs, action);
 
-      if (cleanRc.electableSpecs) {
-        cleanRc.electableSpecs = sanitizeNodeSpecForPatch(cleanRc.electableSpecs, action && action.diskIOPS !== undefined);
+      const roNodes = (rc.readOnlySpecs && rc.readOnlySpecs.nodeCount) || 0;
+      if (rc.readOnlySpecs && (roNodes > 0 || wantsReadOnly)) {
+        out.readOnlySpecs = minimalElectableSpec(rc.readOnlySpecs, action);
       }
-      if (cleanRc.readOnlySpecs) {
-        if ((cleanRc.readOnlySpecs.nodeCount || 0) === 0 && !(action && action.readOnlyNodes !== undefined)) {
-          delete cleanRc.readOnlySpecs;
-        } else {
-          cleanRc.readOnlySpecs = sanitizeNodeSpecForPatch(cleanRc.readOnlySpecs, false);
-        }
+      const anNodes = (rc.analyticsSpecs && rc.analyticsSpecs.nodeCount) || 0;
+      if (rc.analyticsSpecs && (anNodes > 0 || wantsAnalytics)) {
+        out.analyticsSpecs = minimalElectableSpec(rc.analyticsSpecs, action);
       }
-      if (cleanRc.analyticsSpecs) {
-        if ((cleanRc.analyticsSpecs.nodeCount || 0) === 0 && !(action && action.analyticsNodes !== undefined)) {
-          delete cleanRc.analyticsSpecs;
-        } else {
-          cleanRc.analyticsSpecs = sanitizeNodeSpecForPatch(cleanRc.analyticsSpecs, false);
-        }
-      }
-      return cleanRc;
+      // Auto-scaling is only re-sent when the action explicitly changes it.
+      if (action && action.autoScaling && rc.autoScaling) out.autoScaling = cloneDeep(rc.autoScaling);
+      if (action && action.autoScaling && rc.analyticsAutoScaling) out.analyticsAutoScaling = cloneDeep(rc.analyticsAutoScaling);
+      return out;
     });
-    return cleanSpec;
+    return { regionConfigs: regionConfigs };
   });
 }
 
