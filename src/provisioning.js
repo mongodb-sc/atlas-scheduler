@@ -228,6 +228,17 @@ async function ensureRuntimeServiceAccount(api, orgId) {
     return { clientId: sa.clientId, secret: secret, created: true };
   }
 
+  // Atlas allows at most 2 secrets per Service Account. If 2 already exist, revoke the oldest
+  // before minting a fresh one so re-running the installer is always idempotent.
+  const existingSecrets = Array.isArray(existing.secrets) ? existing.secrets.slice() : [];
+  if (existingSecrets.length >= 2 && typeof api.del === 'function') {
+    existingSecrets.sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+    const oldest = existingSecrets[0];
+    if (oldest && oldest.id) {
+      await api.del(`/orgs/${orgId}/serviceAccounts/${existing.clientId}/secrets/${oldest.id}`);
+    }
+  }
+
   // Existing secrets cannot be read back, so mint a fresh one for this install.
   const minted = await api.post(`/orgs/${orgId}/serviceAccounts/${existing.clientId}/secrets`, {
     secretExpiresAfterHours: RUNTIME_SA_SECRET_HOURS

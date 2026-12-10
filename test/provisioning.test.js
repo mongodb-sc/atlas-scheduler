@@ -366,7 +366,7 @@ describe('ensureRuntimeServiceAccount', () => {
   it('reuses an existing Service Account by name and mints a fresh secret', async () => {
     const posts = [];
     const api = {
-      get: async () => ({ results: [{ name: RUNTIME_SA_NAME, clientId: 'mdb_sa_id_9' }] }),
+      get: async () => ({ results: [{ name: RUNTIME_SA_NAME, clientId: 'mdb_sa_id_9', secrets: [{ id: 's1' }] }] }),
       post: async (path, body) => {
         posts.push([path, body]);
         return { secret: 'fresh' };
@@ -376,6 +376,37 @@ describe('ensureRuntimeServiceAccount', () => {
     assert.deepEqual(res, { clientId: 'mdb_sa_id_9', secret: 'fresh', created: false });
     assert.equal(posts.length, 1);
     assert.equal(posts[0][0], '/orgs/org1/serviceAccounts/mdb_sa_id_9/secrets');
+  });
+
+  it('revokes the oldest secret before minting when the 2-secret Atlas limit is reached', async () => {
+    const events = [];
+    const api = {
+      get: async () => ({
+        results: [
+          {
+            name: RUNTIME_SA_NAME,
+            clientId: 'mdb_sa_id_9',
+            secrets: [
+              { id: 'newer', createdAt: '2026-12-10T12:00:00Z' },
+              { id: 'older', createdAt: '2026-12-10T10:00:00Z' }
+            ]
+          }
+        ]
+      }),
+      del: async (path) => {
+        events.push(['del', path]);
+      },
+      post: async (path) => {
+        events.push(['post', path]);
+        return { secret: 'rotated' };
+      }
+    };
+    const res = await ensureRuntimeServiceAccount(api, 'org1');
+    assert.deepEqual(res, { clientId: 'mdb_sa_id_9', secret: 'rotated', created: false });
+    assert.deepEqual(events, [
+      ['del', '/orgs/org1/serviceAccounts/mdb_sa_id_9/secrets/older'],
+      ['post', '/orgs/org1/serviceAccounts/mdb_sa_id_9/secrets']
+    ]);
   });
 
   it('fails loudly if Atlas returns a Service Account without a secret', async () => {

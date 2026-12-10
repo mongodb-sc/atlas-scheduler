@@ -334,7 +334,8 @@ async function main() {
         {
           get: (p) => atlasV2DigestFetch(`${ATLAS_V2}${p}`, { publicKey: installPub, privateKey: installPriv }),
           post: (p, body) =>
-            atlasV2DigestFetch(`${ATLAS_V2}${p}`, { method: 'POST', body, publicKey: installPub, privateKey: installPriv })
+            atlasV2DigestFetch(`${ATLAS_V2}${p}`, { method: 'POST', body, publicKey: installPub, privateKey: installPriv }),
+          del: (p) => atlasV2DigestFetch(`${ATLAS_V2}${p}`, { method: 'DELETE', publicKey: installPub, privateKey: installPriv })
         },
         orgId
       );
