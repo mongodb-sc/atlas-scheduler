@@ -114,5 +114,11 @@ npm run upgrade                # atomic App Services draft deployment
 
 ---
 
+## Acknowledgements
+
+This project is inspired by [wbleonard/atlas-cluster-automation-v2](https://github.com/wbleonard/atlas-cluster-automation-v2) (MIT License), which demonstrated using Atlas cluster tags with a serverless automation to manage cluster pause schedules. Atlas Scheduler extends that idea with scale, arbitrary parameter, one-time, and preview capabilities, along with an automated installer and in-place upgrades.
+
+---
+
 ## Terraform / IaC Note
 If you manage Atlas clusters with Terraform (`mongodbatlas_advanced_cluster`), add `lifecycle { ignore_changes = [paused, replication_specs] }` on scheduled clusters so `terraform apply` does not revert scheduled scaling/pausing.
