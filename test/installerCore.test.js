@@ -6,7 +6,9 @@ const {
   intersectAppAndM0Regions,
   findNearestM0Region,
   mergeConfigNonDestructively,
-  computeUpgradePlan
+  computeUpgradePlan,
+  extractRegionOutboundIps,
+  buildBulkAccessListEntries
 } = require('../src/installerCore');
 
 describe('installerCore', () => {
@@ -76,5 +78,32 @@ describe('installerCore', () => {
     assert.deepEqual(plan.addedConfigKeys, ['maxDiskSizeGB']);
     assert.equal(plan.touchesSecrets, false);
     assert.equal(plan.touchesStateCluster, false);
+  });
+
+  it('extracts outbound IPs filtered strictly to the selected App Services region', () => {
+    const sample = {
+      outbound: {
+        aws: {
+          'us-east-1': ['1.1.1.1', '2.2.2.2'],
+          'ap-south-1': ['3.3.3.3', '4.4.4.4']
+        }
+      }
+    };
+    const res = extractRegionOutboundIps(sample, 'aws-ap-south-1');
+    assert.equal(res.matchedRegion, 'ap-south-1');
+    assert.deepEqual(res.ips, ['3.3.3.3', '4.4.4.4']);
+    assert.deepEqual(buildBulkAccessListEntries(res.ips), [
+      { ipAddress: '3.3.3.3' },
+      { ipAddress: '4.4.4.4' }
+    ]);
+  });
+
+  it('never falls back to other regions when the selected region has no IPs', () => {
+    const sample = {
+      outbound: { aws: { 'us-east-1': ['1.1.1.1'] } }
+    };
+    const res = extractRegionOutboundIps(sample, 'aws-ap-south-1');
+    assert.equal(res.matchedRegion, null);
+    assert.deepEqual(res.ips, []);
   });
 });

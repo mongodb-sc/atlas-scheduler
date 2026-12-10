@@ -1,0 +1,234 @@
+'use strict';
+
+/**
+ * Install/upgrade orchestration primitives for App Services.
+ *
+ * Everything here is dependency-injected (no direct fetch) so the logic that
+ * decides *what* to create/update/verify can be unit-tested with node:test.
+ * The scripts in scripts/ supply the real HTTP functions.
+ */
+
+const TRIGGER_NAME = 'atlasTagSchedulerTrigger';
+const TRIGGER_SCHEDULE = '*/15 * * * *';
+const RUNTIME_SA_NAME = 'atlas-scheduler-runtime';
+const RUNTIME_SA_SECRET_HOURS = 8760;
+const RUNTIME_FUNCTIONS = ['runScheduler', 'previewUpcomingEvents', 'getAuditHistory'];
+
+/**
+ * Reads the bundle version stamped into a built function by scripts/build-functions.mjs.
+ * Returns null for unknown/legacy sources, so callers can say "unknown" instead of guessing.
+ */
+function parseBundleVersion(source) {
+  const m = /SCHEDULER_BUNDLE_VERSION\s*=\s*"([^"]+)"/.exec(String(source || ''));
+  return m ? m[1] : null;
+}
+
+// ---------------------------------------------------------------------------
+// Request body builders (shapes verified against App Services Admin API v3)
+// ---------------------------------------------------------------------------
+
+function buildFunctionBody(name, source) {
+  // Private: not callable from client SDKs. Triggers and the Function console still can call it.
+  return { name: name, source: source, private: true, run_as_system: true };
+}
+
+function buildPlainValueBody(name, value) {
+  return { name: name, value: value, from_secret: false, private: true };
+}
+
+function buildSecretValueBody(secretName) {
+  // For from_secret values, `value` is the NAME of the Secret the value exposes.
+  return { name: secretName, value: secretName, from_secret: true, private: true };
+}
+
+function buildScheduledTriggerBody({ functionId, schedule = TRIGGER_SCHEDULE, name = TRIGGER_NAME }) {
+  if (!functionId) throw new Error('buildScheduledTriggerBody: functionId is required');
+  return {
+    name: name,
+    type: 'SCHEDULED',
+    disabled: false,
+    function_id: functionId,
+    config: { schedule: schedule }
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Idempotent find-or-create / update
+// ---------------------------------------------------------------------------
+
+/**
+ * @returns {Promise<{action: 'created'|'updated'|'kept', id: string|null}>}
+ */
+async function upsertByName({ list, create, update, name, body, updateIfExists = true }) {
+  const items = (await list()) || [];
+  const existing = items.find((item) => item.name === name);
+
+  if (!existing) {
+    const created = await create(body);
+    return { action: 'created', id: created && created._id ? created._id : null };
+  }
+  if (!updateIfExists) {
+    return { action: 'kept', id: existing._id || null };
+  }
+  await update(existing._id, body);
+  return { action: 'updated', id: existing._id || null };
+}
+
+// ---------------------------------------------------------------------------
+// Deployment draft lifecycle (all App Services changes land atomically)
+// ---------------------------------------------------------------------------
+
+/**
+ * Creates a deployment draft, runs `apply(draft)`, deploys the draft on success,
+ * and discards the draft on any failure so no half-applied state is left behind.
+ */
+async function runInDeploymentDraft({ createDraft, discardDraft, deploy, apply, deployName }) {
+  let draft;
+  try {
+    draft = await createDraft();
+  } catch (err) {
+    throw new Error(
+      `Could not create an App Services deployment draft (${err.message}). ` +
+        'If the App Services UI has an unpublished draft open for this app, ' +
+        'discard it under Deployment in the Atlas UI and re-run the command.'
+    );
+  }
+  if (!draft || !draft._id) {
+    throw new Error('App Services did not return a draft _id; aborting before any changes.');
+  }
+
+  let result;
+  try {
+    result = await apply(draft);
+    await deploy(draft, deployName);
+  } catch (err) {
+    try {
+      await discardDraft(draft);
+    } catch (cleanupErr) {
+      err.message += ` (also failed to discard draft ${draft._id}: ${cleanupErr.message})`;
+    }
+    throw err;
+  }
+  return { draftId: draft._id, result: result };
+}
+
+// ---------------------------------------------------------------------------
+// Polling helper (e.g. wait for an M0 cluster to reach IDLE)
+// ---------------------------------------------------------------------------
+
+async function pollUntil({
+  check,
+  label,
+  timeoutMs = 20 * 60 * 1000,
+  intervalMs = 30 * 1000,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  now = () => Date.now()
+}) {
+  const deadline = now() + timeoutMs;
+  for (;;) {
+    const value = await check();
+    if (value) return value;
+    if (now() >= deadline) {
+      throw new Error(`Timed out after ${Math.round(timeoutMs / 1000)}s waiting for ${label}`);
+    }
+    await sleep(intervalMs);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Post-install verification
+// ---------------------------------------------------------------------------
+
+/**
+ * Compares what App Services reports back against what the installer intended.
+ * @param {{functions: Array, triggers: Array, values: Array, secrets: Array}} observed
+ * @param {{functions: string[], trigger: string, values: Array<{name: string, fromSecret: boolean}>, secrets: string[]}} expected
+ * @returns {string[]} human-readable gaps; empty array means everything is in place
+ */
+function findInstallGaps(observed, expected) {
+  const gaps = [];
+  const fnNames = new Set((observed.functions || []).map((f) => f.name));
+  for (const name of expected.functions) {
+    if (!fnNames.has(name)) gaps.push(`function "${name}" is missing`);
+  }
+
+  const trigger = (observed.triggers || []).find((t) => t.name === expected.trigger);
+  if (!trigger) {
+    gaps.push(`trigger "${expected.trigger}" is missing`);
+  } else if (trigger.disabled === true) {
+    gaps.push(`trigger "${expected.trigger}" is disabled`);
+  }
+
+  const valueByName = new Map((observed.values || []).map((v) => [v.name, v]));
+  for (const v of expected.values) {
+    const got = valueByName.get(v.name);
+    if (!got) {
+      gaps.push(`value "${v.name}" is missing`);
+    } else if (Boolean(got.from_secret) !== v.fromSecret) {
+      gaps.push(`value "${v.name}" has from_secret=${Boolean(got.from_secret)} (expected ${v.fromSecret})`);
+    }
+  }
+
+  const secretNames = new Set((observed.secrets || []).map((s) => s.name));
+  for (const name of expected.secrets) {
+    if (!secretNames.has(name)) gaps.push(`secret "${name}" is missing`);
+  }
+  return gaps;
+}
+
+// ---------------------------------------------------------------------------
+// Runtime Service Account: find-or-create by fixed name; mint a fresh secret on re-run
+// ---------------------------------------------------------------------------
+
+/**
+ * @param {object} api
+ * @param {(path: string) => Promise<any>} api.get
+ * @param {(path: string, body: object) => Promise<any>} api.post
+ * @param {string} orgId
+ * @returns {Promise<{clientId: string, secret: string, created: boolean}>}
+ */
+async function ensureRuntimeServiceAccount(api, orgId) {
+  const listed = await api.get(`/orgs/${orgId}/serviceAccounts?itemsPerPage=500`);
+  const existing = ((listed && listed.results) || []).find((sa) => sa.name === RUNTIME_SA_NAME);
+
+  if (!existing) {
+    const sa = await api.post(`/orgs/${orgId}/serviceAccounts`, {
+      name: RUNTIME_SA_NAME,
+      description: 'Least-privilege runtime Service Account for Atlas Scheduler (created by installer)',
+      roles: ['ORG_READ_ONLY'],
+      secretExpiresAfterHours: RUNTIME_SA_SECRET_HOURS
+    });
+    const secret = sa && sa.secrets && sa.secrets[0] ? sa.secrets[0].secret : null;
+    if (!sa || !sa.clientId || !secret) {
+      throw new Error('Service Account was created but no client ID/secret was returned; refusing to continue.');
+    }
+    return { clientId: sa.clientId, secret: secret, created: true };
+  }
+
+  // Existing secrets cannot be read back, so mint a fresh one for this install.
+  const minted = await api.post(`/orgs/${orgId}/serviceAccounts/${existing.clientId}/secrets`, {
+    secretExpiresAfterHours: RUNTIME_SA_SECRET_HOURS
+  });
+  const secret = minted && minted.secret ? minted.secret : null;
+  if (!secret) {
+    throw new Error(`Could not mint a new secret for existing Service Account ${existing.clientId}.`);
+  }
+  return { clientId: existing.clientId, secret: secret, created: false };
+}
+
+module.exports = {
+  TRIGGER_NAME,
+  TRIGGER_SCHEDULE,
+  RUNTIME_SA_NAME,
+  RUNTIME_FUNCTIONS,
+  parseBundleVersion,
+  buildFunctionBody,
+  buildPlainValueBody,
+  buildSecretValueBody,
+  buildScheduledTriggerBody,
+  upsertByName,
+  runInDeploymentDraft,
+  pollUntil,
+  findInstallGaps,
+  ensureRuntimeServiceAccount
+};

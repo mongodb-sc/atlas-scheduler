@@ -9,15 +9,14 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { DEFAULT_CONFIG } = require('../src/constants');
 const { computeUpgradePlan } = require('../src/installerCore');
+const P = require('../src/provisioning');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
 
 const APP_SERVICES_V3 = 'https://services.cloud.mongodb.com/api/admin/v3.0';
-const TARGET_FUNCTIONS = ['runScheduler', 'previewUpcomingEvents', 'getAuditHistory'];
 
 async function appServicesLogin(publicKey, privateKey) {
   const res = await fetch(`${APP_SERVICES_V3}/auth/providers/mongodb-cloud/login`, {
@@ -42,7 +41,15 @@ async function appServicesFetch(token, relPath, { method = 'GET', body } = {}) {
     },
     body: body ? JSON.stringify(body) : undefined
   });
-  const data = await res.json().catch(() => ({}));
+  const text = await res.text();
+  let data = {};
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = { raw: text };
+    }
+  }
   if (!res.ok) throw new Error(`App Services ${method} ${relPath} failed (${res.status}): ${JSON.stringify(data)}`);
   return data;
 }
@@ -51,96 +58,130 @@ async function main() {
   const dryRun = process.argv.includes('--dry-run');
   const rl = readline.createInterface({ input, output });
   try {
-    console.log(`\nAtlas Tag Scheduler — In-Place Upgrader (Target v${pkg.version})${dryRun ? ' [DRY RUN]' : ''}\n`);
+    console.log(`\nAtlas Scheduler — In-Place Upgrader (target v${pkg.version})${dryRun ? ' [DRY RUN]' : ''}\n`);
 
     const projectId = process.env.SCHEDULER_PROJECT_ID || (await rl.question('Scheduler State Project ID: ')).trim();
     const pubKey = process.env.ATLAS_INSTALL_PUBLIC_KEY || (await rl.question('Admin Programmatic API Public Key: ')).trim();
     const privKey = process.env.ATLAS_INSTALL_PRIVATE_KEY || (await rl.question('Admin Programmatic API Private Key: ')).trim();
 
     const token = await appServicesLogin(pubKey, privKey);
-    const apps = await appServicesFetch(token, `/groups/${projectId}/apps?product=atlas`);
-    const app = (apps || []).find((a) => a.name === 'Triggers') || apps[0];
-    if (!app) throw new Error(`No Atlas Triggers app found in project ${projectId}`);
+    const apps = (await appServicesFetch(token, `/groups/${projectId}/apps?product=atlas`)) || [];
+    const app = apps.find((a) => a.name === 'Triggers');
+    if (!app) throw new Error(`No "Triggers" app found in project ${projectId}; refusing to guess. Re-run install if this project was never set up.`);
 
-    const existingFns = await appServicesFetch(token, `/groups/${projectId}/apps/${app._id}/functions`);
-    const existingVals = await appServicesFetch(token, `/groups/${projectId}/apps/${app._id}/values`);
+    const base = `/groups/${projectId}/apps/${app._id}`;
+    const [existingFns, existingTriggers] = await Promise.all([
+      appServicesFetch(token, `${base}/functions`),
+      appServicesFetch(token, `${base}/triggers`)
+    ]);
 
-    const versionVal = existingVals.find((v) => v.name === 'SCHEDULER_VERSION');
-    const configVal = existingVals.find((v) => v.name === 'SCHEDULER_CONFIG');
-    const existingConfig = configVal ? configVal.value : {};
+    // The Values API does not return stored content, so the runtime (not this script) merges
+    // new bundled defaults under the operator's SCHEDULER_CONFIG. We never rewrite that value.
+    // Installed version is read from the deployed runScheduler source (GET returns `source`).
+    const deployedRun = existingFns.find((f) => f.name === 'runScheduler');
+    let installedVersion = null;
+    if (deployedRun) {
+      const fnDetail = await appServicesFetch(token, `${base}/functions/${deployedRun._id}`);
+      installedVersion = P.parseBundleVersion(fnDetail.source);
+    }
 
     const plan = computeUpgradePlan({
-      currentVersion: versionVal ? versionVal.value : 'unknown',
+      currentVersion: installedVersion,
       targetVersion: pkg.version,
       existingFunctions: existingFns.map((f) => f.name),
-      targetFunctions: TARGET_FUNCTIONS,
-      existingConfig,
-      defaultConfig: DEFAULT_CONFIG
+      targetFunctions: P.RUNTIME_FUNCTIONS
     });
 
-    console.log('Upgrade Plan:');
-    console.log(`  Version:            ${plan.fromVersion} -> ${plan.toVersion}`);
-    console.log(`  Functions to add:   ${plan.functionsToCreate.join(', ') || '(none)'}`);
-    console.log(`  Functions to update:${plan.functionsToUpdate.join(', ') || '(none)'}`);
-    console.log(`  New config keys:    ${plan.addedConfigKeys.join(', ') || '(none)'}`);
-    console.log(`  Touches Secrets:    NO (preserved)`);
-    console.log(`  Touches M0 State:   NO (preserved)\n`);
+    console.log('Upgrade plan:');
+    console.log(`  Target version:      v${plan.toVersion} (installed: ${plan.fromVersion})`);
+    console.log(`  Functions to create: ${plan.functionsToCreate.join(', ') || '(none)'}`);
+    console.log(`  Functions to update: ${plan.functionsToUpdate.join(', ') || '(none)'}`);
+    console.log('  SCHEDULER_CONFIG:    NOT rewritten; new defaults apply automatically (customer keys win)');
+    console.log('  Touches Secrets:     NO (preserved)');
+    console.log('  Touches M0 State:    NO (preserved)');
+    console.log(`  Trigger schedule:    ${existingTriggers.some((t) => t.name === P.TRIGGER_NAME) ? 'kept as-is' : 'will be created'}\n`);
 
     if (dryRun) {
       console.log('Dry-run complete. Re-run without --dry-run to apply atomically.');
       return;
     }
 
-    // Open atomic Deployment Draft
-    const draft = await appServicesFetch(token, `/groups/${projectId}/apps/${app._id}/drafts`, {
-      method: 'POST',
-      body: {}
+    const fnSource = (name) => fs.readFileSync(path.join(rootDir, 'atlas-app', 'functions', `${name}.js`), 'utf8');
+    const crud = (collection) => ({
+      list: () => appServicesFetch(token, `${base}/${collection}`),
+      create: (body) => appServicesFetch(token, `${base}/${collection}`, { method: 'POST', body }),
+      update: (id, body) => appServicesFetch(token, `${base}/${collection}/${id}`, { method: 'PUT', body })
     });
+    const functionsApi = crud('functions');
+    const valuesApi = crud('values');
+    const triggersApi = crud('triggers');
 
-    const fnByName = Object.fromEntries(existingFns.map((f) => [f.name, f]));
-    for (const fnName of TARGET_FUNCTIONS) {
-      const source = fs.readFileSync(path.join(rootDir, 'atlas-app', 'functions', `${fnName}.js`), 'utf8');
-      if (fnByName[fnName]) {
-        await appServicesFetch(token, `/groups/${projectId}/apps/${app._id}/functions/${fnByName[fnName]._id}`, {
-          method: 'PUT',
-          body: { name: fnName, source, private: false, run_as_system: true }
+    const result = await P.runInDeploymentDraft({
+      createDraft: () => appServicesFetch(token, `${base}/drafts`, { method: 'POST', body: {} }),
+      discardDraft: (d) => appServicesFetch(token, `${base}/drafts/${d._id}`, { method: 'DELETE' }),
+      deploy: (d, name) => appServicesFetch(token, `${base}/drafts/${d._id}/deployment`, { method: 'POST', body: { name } }),
+      deployName: `Upgrade to v${pkg.version}`,
+      apply: async () => {
+        const fnIds = {};
+        for (const name of P.RUNTIME_FUNCTIONS) {
+          const res = await P.upsertByName({ ...functionsApi, name, body: P.buildFunctionBody(name, fnSource(name)) });
+          fnIds[name] = res.id;
+          console.log(`  function ${name} (${res.action})`);
+        }
+
+        // Presets: create if missing only; customer edits are preserved.
+        const presets = JSON.parse(fs.readFileSync(path.join(rootDir, 'atlas-app', 'values', 'SCHEDULER_PRESETS.json'), 'utf8'));
+        await P.upsertByName({
+          ...valuesApi,
+          name: 'SCHEDULER_PRESETS',
+          body: P.buildPlainValueBody('SCHEDULER_PRESETS', presets),
+          updateIfExists: false
         });
-      } else {
-        await appServicesFetch(token, `/groups/${projectId}/apps/${app._id}/functions`, {
-          method: 'POST',
-          body: { name: fnName, source, private: false, run_as_system: true }
+
+        await P.upsertByName({
+          ...valuesApi,
+          name: 'SCHEDULER_VERSION',
+          body: P.buildPlainValueBody('SCHEDULER_VERSION', pkg.version)
         });
+
+        // Trigger: create only if missing. Never reset a schedule the operator may have edited.
+        if (!existingTriggers.some((t) => t.name === P.TRIGGER_NAME)) {
+          await P.upsertByName({
+            ...triggersApi,
+            name: P.TRIGGER_NAME,
+            body: P.buildScheduledTriggerBody({ functionId: fnIds.runScheduler }),
+            updateIfExists: false
+          });
+          console.log(`  trigger ${P.TRIGGER_NAME} (created)`);
+        }
+        return fnIds;
       }
-    }
-
-    // Non-destructive config update if new keys were added
-    if (plan.addedConfigKeys.length > 0 && configVal) {
-      await appServicesFetch(token, `/groups/${projectId}/apps/${app._id}/values/${configVal._id}`, {
-        method: 'PUT',
-        body: { name: 'SCHEDULER_CONFIG', value: plan.mergedConfig, from_secret: false }
-      });
-    }
-
-    // Update SCHEDULER_VERSION
-    if (versionVal) {
-      await appServicesFetch(token, `/groups/${projectId}/apps/${app._id}/values/${versionVal._id}`, {
-        method: 'PUT',
-        body: { name: 'SCHEDULER_VERSION', value: pkg.version, from_secret: false }
-      });
-    } else {
-      await appServicesFetch(token, `/groups/${projectId}/apps/${app._id}/values`, {
-        method: 'POST',
-        body: { name: 'SCHEDULER_VERSION', value: pkg.version, from_secret: false }
-      });
-    }
-
-    // Deploy Draft atomically
-    await appServicesFetch(token, `/groups/${projectId}/apps/${app._id}/drafts/${draft._id}/deployment`, {
-      method: 'POST',
-      body: { name: `Upgrade to v${pkg.version}` }
     });
+    console.log(`Deployed draft ${result.draftId}.`);
 
-    console.log(`Successfully upgraded Atlas Tag Scheduler to v${pkg.version}!`);
+    const [fns, trigs, vals] = await Promise.all([
+      appServicesFetch(token, `${base}/functions`),
+      appServicesFetch(token, `${base}/triggers`),
+      appServicesFetch(token, `${base}/values`)
+    ]);
+    const gaps = P.findInstallGaps(
+      { functions: fns, triggers: trigs, values: vals, secrets: [] },
+      {
+        functions: P.RUNTIME_FUNCTIONS,
+        trigger: P.TRIGGER_NAME,
+        values: [
+          { name: 'SCHEDULER_VERSION', fromSecret: false },
+          { name: 'SCHEDULER_CONFIG', fromSecret: false },
+          { name: 'SCHEDULER_PRESETS', fromSecret: false }
+        ],
+        secrets: []
+      }
+    );
+    if (gaps.length > 0) {
+      throw new Error(`Post-deploy verification failed:\n  - ${gaps.join('\n  - ')}`);
+    }
+
+    console.log(`\nUpgraded Atlas Scheduler to v${pkg.version}. Secrets and the state cluster were not modified.`);
   } finally {
     rl.close();
   }

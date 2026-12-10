@@ -11,7 +11,13 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { DEFAULT_CONFIG, APP_SERVICES_REGIONS, OUTBOUND_IP_DOCS_URL } = require('../src/constants');
-const { intersectAppAndM0Regions, findNearestM0Region } = require('../src/installerCore');
+const {
+  intersectAppAndM0Regions,
+  findNearestM0Region,
+  extractRegionOutboundIps,
+  buildBulkAccessListEntries
+} = require('../src/installerCore');
+const P = require('../src/provisioning');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
@@ -20,8 +26,10 @@ const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8
 const ATLAS_V2 = 'https://cloud.mongodb.com/api/atlas/v2';
 const APP_SERVICES_V3 = 'https://services.cloud.mongodb.com/api/admin/v3.0';
 const ACCEPT_V2 = 'application/vnd.atlas.2025-03-12+json';
+const STATE_CLUSTER_DEFAULT = 'scheduler-state';
 
-// Minimal RFC 2617 HTTP Digest helper for local install-time Atlas Admin API v2 calls
+// Minimal RFC 2617 HTTP Digest helper for install-time Atlas Admin API v2 calls.
+// Throws on any non-2xx response; never returns an error object as success.
 async function atlasV2DigestFetch(url, { method = 'GET', body, publicKey, privateKey }) {
   const headers = { Accept: ACCEPT_V2, 'Content-Type': 'application/json' };
   const bodyStr = body ? JSON.stringify(body) : undefined;
@@ -41,7 +49,8 @@ async function atlasV2DigestFetch(url, { method = 'GET', body, publicKey, privat
   const qop = parseParam('qop') || 'auth';
   const nc = '00000001';
   const cnonce = crypto.randomBytes(8).toString('hex');
-  const uri = new URL(url).pathname + new URL(url).search;
+  const parsed = new URL(url);
+  const uri = parsed.pathname + parsed.search;
   const md5 = (s) => crypto.createHash('md5').update(s).digest('hex');
   const ha1 = md5(`${publicKey}:${realm}:${privateKey}`);
   const ha2 = md5(`${method}:${uri}`);
@@ -50,11 +59,7 @@ async function atlasV2DigestFetch(url, { method = 'GET', body, publicKey, privat
     `Digest username="${publicKey}", realm="${realm}", nonce="${nonce}", uri="${uri}", ` +
     `qop=${qop}, nc=${nc}, cnonce="${cnonce}", response="${response}"`;
 
-  const r2 = await fetch(url, {
-    method,
-    headers: { ...headers, Authorization: authHeader },
-    body: bodyStr
-  });
+  const r2 = await fetch(url, { method, headers: { ...headers, Authorization: authHeader }, body: bodyStr });
   const data = await r2.json().catch(() => ({}));
   if (!r2.ok) throw new Error(`Atlas v2 ${method} ${url} failed (${r2.status}): ${JSON.stringify(data)}`);
   return data;
@@ -83,46 +88,90 @@ async function appServicesFetch(token, relPath, { method = 'GET', body } = {}) {
     },
     body: body ? JSON.stringify(body) : undefined
   });
-  const data = await res.json().catch(() => ({}));
+  // 204 No Content (PUT/DELETE) yields no JSON; that is success, not an error.
+  const text = await res.text();
+  let data = {};
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = { raw: text };
+    }
+  }
   if (!res.ok) throw new Error(`App Services ${method} ${relPath} failed (${res.status}): ${JSON.stringify(data)}`);
   return data;
 }
 
-async function printOutboundIps(provider) {
+/**
+ * Adds the region's Atlas Functions outbound IPs to the runtime Service Account's access list.
+ * Returns true only when every IP was accepted; the caller decides whether that is fatal.
+ */
+async function configureOutboundIps({ orgId, clientId, appRegionId, publicKey, privateKey }) {
   console.log('\n============================================================');
-  console.log('IMPORTANT: Atlas Functions Outbound IP Access List');
+  console.log('Atlas Functions Outbound IP Access List');
   console.log('============================================================');
-  console.log('If your Atlas Organization has "Require IP Access List for the');
-  console.log('Atlas Administration API" enabled (ON by default), you MUST add');
-  console.log('Atlas Functions outbound IPs to your runtime Service Account /');
-  console.log('API Key access list.');
-  console.log(`\nOfficial MongoDB IP List Docs: ${OUTBOUND_IP_DOCS_URL}`);
+  console.log(`Official MongoDB IP List Docs: ${OUTBOUND_IP_DOCS_URL}`);
+
+  const res = await fetch(`${ATLAS_V2}/unauth/controlPlaneIPAddresses`, { headers: { Accept: ACCEPT_V2 } });
+  if (!res.ok) throw new Error(`controlPlaneIPAddresses returned ${res.status}`);
+  const { ips, matchedRegion } = extractRegionOutboundIps(await res.json(), appRegionId);
+  if (ips.length === 0) throw new Error(`No outbound IPs returned for ${appRegionId}; see ${OUTBOUND_IP_DOCS_URL}`);
+
+  console.log(`Region filter: ${matchedRegion ? `${appRegionId} (${ips.length} IPs)` : `all provider regions (${ips.length} IPs)`}`);
+  console.log(`IPs: ${ips.join(', ')}`);
+
+  const entries = buildBulkAccessListEntries(ips);
   try {
-    const res = await fetch(`${ATLAS_V2}/unauth/controlPlaneIPAddresses`, { headers: { Accept: ACCEPT_V2 } });
-    const data = await res.json();
-    const provKey = provider.toLowerCase();
-    const ips = new Set();
-    const gateways = Array.isArray(data) ? data : (data.results || [data]);
-    for (const gw of gateways) {
-      const outMap = gw?.outbound?.[provKey] || gw?.ips?.outbound?.[provKey] || {};
-      for (const list of Object.values(outMap)) {
-        if (Array.isArray(list)) list.forEach((ip) => ips.add(ip));
-      }
-    }
-    if (ips.size > 0) {
-      console.log(`\nCurrent Atlas Control Plane Outbound IPs (${provider}):`);
-      console.log([...ips].join(', '));
-    }
-  } catch {
-    console.log('\n(Could not fetch live controlPlaneIPAddresses; use the official docs URL above.)');
+    await atlasV2DigestFetch(`${ATLAS_V2}/orgs/${orgId}/serviceAccounts/${clientId}/accessList`, {
+      method: 'POST',
+      body: entries,
+      publicKey,
+      privateKey
+    });
+    console.log(`Bulk-added ${entries.length} IP(s) to Service Account ${clientId}'s API access list.`);
+    console.log('============================================================\n');
+    return true;
+  } catch (err) {
+    console.log(`\nCould NOT add IPs to the Service Account automatically: ${err.message}`);
+    console.log('Run this once to add them (the Service Account cannot call the Admin API until this is done):\n');
+    console.log(
+      `curl -X POST "${ATLAS_V2}/orgs/${orgId}/serviceAccounts/${clientId}/accessList" \\\n` +
+        `  -H "Accept: ${ACCEPT_V2}" -H "Content-Type: application/json" \\\n` +
+        `  -d '${JSON.stringify(entries)}'`
+    );
+    console.log('============================================================\n');
+    return false;
   }
-  console.log('============================================================\n');
+}
+
+async function waitForClusterIdle({ projectId, clusterName, publicKey, privateKey }) {
+  return P.pollUntil({
+    label: `cluster "${clusterName}" to reach IDLE`,
+    timeoutMs: 25 * 60 * 1000,
+    intervalMs: 30 * 1000,
+    check: async () => {
+      const cluster = await atlasV2DigestFetch(`${ATLAS_V2}/groups/${projectId}/clusters/${clusterName}`, {
+        publicKey,
+        privateKey
+      });
+      console.log(`  cluster "${clusterName}" state: ${cluster.stateName}`);
+      if (cluster.stateName === 'IDLE') return cluster;
+      if (cluster.stateName === 'DELETING' || cluster.stateName === 'DELETED') {
+        throw new Error(`cluster "${clusterName}" is ${cluster.stateName}`);
+      }
+      return null;
+    }
+  });
+}
+
+function assertRegionSupportsCluster(region) {
+  if (!region || !region.atlasRegion) throw new Error('No region selected for the state cluster.');
 }
 
 async function main() {
   const rl = readline.createInterface({ input, output });
   try {
-    console.log(`\nAtlas Tag Scheduler v${pkg.version} — Automated Installer\n`);
+    console.log(`\nAtlas Scheduler v${pkg.version} — Automated Installer\n`);
 
     const orgId = process.env.ATLAS_ORG_ID || (await rl.question('Atlas Organization ID: ')).trim();
     const installPub = process.env.ATLAS_INSTALL_PUBLIC_KEY || (await rl.question('Install-time Programmatic API Public Key (not stored in Atlas): ')).trim();
@@ -131,13 +180,13 @@ async function main() {
     console.log('\nAuthenticating with Atlas App Services Admin API...');
     const token = await appServicesLogin(installPub, installPriv);
 
-    // Fetch live App Services regions (fallback to curated catalog)
+    // Live App Services regions, falling back to the curated catalog.
     let appRegions = APP_SERVICES_REGIONS.map((r) => ({ id: r.id, cloud_provider: r.provider.toLowerCase(), name: r.label }));
     try {
       const live = await appServicesFetch(token, '/provider_regions');
       if (Array.isArray(live) && live.length > 0) appRegions = live;
-    } catch {
-      // use curated fallback
+    } catch (err) {
+      console.log(`Using curated region list (live list unavailable: ${err.message})`);
     }
 
     const providerChoice = (
@@ -146,7 +195,7 @@ async function main() {
       'AWS'
     ).trim().toUpperCase();
 
-    // Ensure or create dedicated state project
+    // 1. Dedicated state project (find-or-create by name).
     const stateProjectName = process.env.SCHEDULER_PROJECT_NAME || 'atlas-scheduler';
     const existingGroups = await atlasV2DigestFetch(`${ATLAS_V2}/orgs/${orgId}/groups`, {
       publicKey: installPub,
@@ -164,12 +213,13 @@ async function main() {
     } else {
       console.log(`Reusing existing project "${stateProjectName}" (${stateProject.id}).`);
     }
+    const projectId = stateProject.id;
 
-    // Query M0-eligible regions for chosen provider
+    // 2. M0-eligible regions for the chosen provider.
     let m0AtlasRegions = [];
     try {
       const regResp = await atlasV2DigestFetch(
-        `${ATLAS_V2}/groups/${stateProject.id}/clusters/provider/regions?providers=${providerChoice}&tier=M0`,
+        `${ATLAS_V2}/groups/${projectId}/clusters/provider/regions?providers=${providerChoice}&tier=M0`,
         { publicKey: installPub, privateKey: installPriv }
       );
       for (const p of regResp.results || []) {
@@ -179,13 +229,16 @@ async function main() {
           }
         }
       }
-    } catch {
-      // If tier filter differs, fall back to all mapped regions for provider
+    } catch (err) {
+      console.log(`M0 region query failed (${err.message}); falling back to the curated catalog.`);
       m0AtlasRegions = APP_SERVICES_REGIONS.filter((r) => r.provider === providerChoice).map((r) => r.atlasRegion);
     }
 
     const { m0Supported, nonM0Supported } = intersectAppAndM0Regions(appRegions, providerChoice, m0AtlasRegions);
-    console.log(`\nSupported ${providerChoice} regions (Atlas App Services + Free M0):`);
+    if (m0Supported.length === 0 && nonM0Supported.length === 0) {
+      throw new Error(`No App Services regions are available for ${providerChoice}.`);
+    }
+    console.log(`\nSupported ${providerChoice} regions (App Services + Free M0):`);
     m0Supported.forEach((r, idx) => console.log(`  [${idx + 1}] ${r.label} (${r.id})`));
     if (nonM0Supported.length > 0) {
       console.log(`  [0] Show ${nonM0Supported.length} App Services region(s) without M0 support`);
@@ -196,12 +249,12 @@ async function main() {
     let existingClusterName = process.env.SCHEDULER_EXISTING_CLUSTER || '';
 
     if (!process.env.SCHEDULER_REGION) {
-      const ans = (await rl.question(`Choose region number [1]: `)).trim() || '1';
+      const ans = (await rl.question('Choose region number [1]: ')).trim() || '1';
       if (ans === '0' && nonM0Supported.length > 0) {
         console.log('\nRegions without M0 support:');
         nonM0Supported.forEach((r, idx) => console.log(`  [${idx + 1}] ${r.label} (${r.id})`));
         const nonIdx = parseInt((await rl.question('Choose region number [1]: ')).trim() || '1', 10) - 1;
-        chosenRegion = nonM0Supported[Math.max(0, nonIdx)];
+        chosenRegion = nonM0Supported[Math.max(0, Math.min(nonIdx, nonM0Supported.length - 1))];
         const nearest = findNearestM0Region(providerChoice, chosenRegion.atlasRegion, m0AtlasRegions);
         console.log(`\nWarning: ${chosenRegion.id} does not support M0 free clusters.`);
         console.log(`  [1] Place M0 state cluster in nearest ${providerChoice} M0 region (${nearest?.atlasRegion}, ~${nearest?.distanceKm} km)`);
@@ -218,18 +271,21 @@ async function main() {
         m0TargetRegion = chosenRegion.atlasRegion;
       }
     }
+    assertRegionSupportsCluster(chosenRegion);
 
-    // Provision M0 state cluster if not using existing cluster
-    const stateClusterName = existingClusterName || 'scheduler-state';
+    // 3. M0 state cluster (find-or-create), then wait for IDLE before anything links to it.
+    const stateClusterName = existingClusterName || STATE_CLUSTER_DEFAULT;
     if (!existingClusterName) {
-      const clustersResp = await atlasV2DigestFetch(`${ATLAS_V2}/groups/${stateProject.id}/clusters`, {
+      const clustersResp = await atlasV2DigestFetch(`${ATLAS_V2}/groups/${projectId}/clusters`, {
         publicKey: installPub,
         privateKey: installPriv
       });
       const existing = (clustersResp.results || []).find((c) => c.name === stateClusterName);
-      if (!existing) {
+      if (existing) {
+        console.log(`Reusing existing state cluster "${stateClusterName}".`);
+      } else {
         console.log(`\nProvisioning M0 state cluster "${stateClusterName}" in ${providerChoice}/${m0TargetRegion}...`);
-        await atlasV2DigestFetch(`${ATLAS_V2}/groups/${stateProject.id}/clusters`, {
+        await atlasV2DigestFetch(`${ATLAS_V2}/groups/${projectId}/clusters`, {
           method: 'POST',
           body: {
             name: stateClusterName,
@@ -251,33 +307,49 @@ async function main() {
           publicKey: installPub,
           privateKey: installPriv
         });
-      } else {
-        console.log(`Reusing existing state cluster "${stateClusterName}".`);
       }
     }
+    console.log(`Waiting for "${stateClusterName}" to become IDLE (typically a few minutes)...`);
+    await waitForClusterIdle({ projectId, clusterName: stateClusterName, publicKey: installPub, privateKey: installPriv });
 
-    // Collect least-privilege runtime credentials (stored in Atlas Secrets)
+    // 4. Runtime credentials.
     const runtimeAuth = (
       process.env.RUNTIME_AUTH_MODE ||
-      (await rl.question('\nRuntime Auth Mode — [1] Service Account (OAuth2, Recommended) or [2] API Key (Digest) [1]: ')) ||
+      (await rl.question('\nRuntime Auth — [1] Auto-create least-privilege Service Account (Recommended), [2] Existing Service Account, [3] Existing API Key [1]: ')) ||
       '1'
     ).trim();
 
     const secrets = {};
-    if (runtimeAuth === '2' || runtimeAuth === 'digest') {
+    let runtimeClientId = null;
+    if (runtimeAuth === '3' || runtimeAuth === 'digest') {
       secrets.ATLAS_PUBLIC_KEY = process.env.RUNTIME_PUBLIC_KEY || (await rl.question('Runtime API Public Key: ')).trim();
       secrets.ATLAS_PRIVATE_KEY = process.env.RUNTIME_PRIVATE_KEY || (await rl.question('Runtime API Private Key: ')).trim();
-    } else {
+    } else if (runtimeAuth === '2') {
       secrets.ATLAS_CLIENT_ID = process.env.RUNTIME_CLIENT_ID || (await rl.question('Runtime Service Account Client ID: ')).trim();
       secrets.ATLAS_CLIENT_SECRET = process.env.RUNTIME_CLIENT_SECRET || (await rl.question('Runtime Service Account Client Secret: ')).trim();
+      runtimeClientId = secrets.ATLAS_CLIENT_ID;
+    } else {
+      console.log('\nEnsuring least-privilege runtime Service Account (ORG_READ_ONLY)...');
+      const sa = await P.ensureRuntimeServiceAccount(
+        {
+          get: (p) => atlasV2DigestFetch(`${ATLAS_V2}${p}`, { publicKey: installPub, privateKey: installPriv }),
+          post: (p, body) =>
+            atlasV2DigestFetch(`${ATLAS_V2}${p}`, { method: 'POST', body, publicKey: installPub, privateKey: installPriv })
+        },
+        orgId
+      );
+      console.log(`${sa.created ? 'Created' : 'Reused'} Service Account "${P.RUNTIME_SA_NAME}" (${sa.clientId}); fresh secret minted.`);
+      runtimeClientId = sa.clientId;
+      secrets.ATLAS_CLIENT_ID = sa.clientId;
+      secrets.ATLAS_CLIENT_SECRET = sa.secret;
     }
 
-    // Create or find Triggers App
-    const apps = await appServicesFetch(token, `/groups/${stateProject.id}/apps?product=atlas`);
-    let app = (apps || []).find((a) => a.name === 'Triggers') || apps[0];
+    // 5. Triggers app (find by name only; never guess at an unrelated app).
+    const apps = (await appServicesFetch(token, `/groups/${projectId}/apps?product=atlas`)) || [];
+    let app = apps.find((a) => a.name === 'Triggers');
     if (!app) {
       console.log(`\nCreating Atlas Triggers app in ${chosenRegion.id}...`);
-      app = await appServicesFetch(token, `/groups/${stateProject.id}/apps?product=atlas`, {
+      app = await appServicesFetch(token, `/groups/${projectId}/apps?product=atlas`, {
         method: 'POST',
         body: {
           name: 'Triggers',
@@ -291,68 +363,138 @@ async function main() {
           }
         }
       });
+    } else {
+      console.log(`Reusing existing Triggers app (${app._id}).`);
     }
+    if (!app || !app._id) throw new Error('App Services did not return an app _id for the Triggers app.');
 
-    // Create Secrets & Values
-    for (const [name, value] of Object.entries(secrets)) {
-      await appServicesFetch(token, `/groups/${stateProject.id}/apps/${app._id}/secrets`, {
-        method: 'POST',
-        body: { name, value }
-      }).catch(() => {});
-      await appServicesFetch(token, `/groups/${stateProject.id}/apps/${app._id}/values`, {
-        method: 'POST',
-        body: { name, value: name, from_secret: true }
-      }).catch(() => {});
-    }
-
-    const initialConfig = {
-      ...DEFAULT_CONFIG,
-      excludedProjectIds: [stateProject.id]
-    };
+    // 6. All App Services changes go into one deployment draft, deployed atomically.
+    const base = `/groups/${projectId}/apps/${app._id}`;
+    const fnSources = Object.fromEntries(
+      P.RUNTIME_FUNCTIONS.map((name) => [
+        name,
+        fs.readFileSync(path.join(rootDir, 'atlas-app', 'functions', `${name}.js`), 'utf8')
+      ])
+    );
     const presets = JSON.parse(fs.readFileSync(path.join(rootDir, 'atlas-app', 'values', 'SCHEDULER_PRESETS.json'), 'utf8'));
-    const staticValues = {
-      ATLAS_ORG_ID: orgId,
-      SCHEDULER_CONFIG: initialConfig,
-      SCHEDULER_PRESETS: presets,
-      SCHEDULER_VERSION: pkg.version
-    };
-    for (const [name, value] of Object.entries(staticValues)) {
-      await appServicesFetch(token, `/groups/${stateProject.id}/apps/${app._id}/values`, {
-        method: 'POST',
-        body: { name, value, from_secret: false }
-      }).catch(() => {});
-    }
+    const initialConfig = { ...DEFAULT_CONFIG, excludedProjectIds: [projectId] };
 
-    // Deploy Functions
-    const fnNames = ['runScheduler', 'previewUpcomingEvents', 'getAuditHistory'];
-    let runSchedulerFnId = null;
-    for (const fnName of fnNames) {
-      const source = fs.readFileSync(path.join(rootDir, 'atlas-app', 'functions', `${fnName}.js`), 'utf8');
-      const created = await appServicesFetch(token, `/groups/${stateProject.id}/apps/${app._id}/functions`, {
-        method: 'POST',
-        body: { name: fnName, source, private: false, run_as_system: true }
-      });
-      if (fnName === 'runScheduler') runSchedulerFnId = created._id;
-    }
+    const crud = (collection) => ({
+      list: () => appServicesFetch(token, `${base}/${collection}`),
+      create: (body) => appServicesFetch(token, `${base}/${collection}`, { method: 'POST', body }),
+      update: (id, body) => appServicesFetch(token, `${base}/${collection}/${id}`, { method: 'PUT', body })
+    });
+    const secretsApi = crud('secrets');
+    const valuesApi = crud('values');
+    const functionsApi = crud('functions');
+    const triggersApi = crud('triggers');
 
-    // Create Scheduled Trigger (every 15 minutes)
-    await appServicesFetch(token, `/groups/${stateProject.id}/apps/${app._id}/triggers`, {
-      method: 'POST',
-      body: {
-        name: 'atlasTagSchedulerTrigger',
-        type: 'SCHEDULED',
-        disabled: false,
-        config: { schedule: '*/15 * * * *' },
-        event_processors: {
-          FUNCTION: { config: { function_id: runSchedulerFnId, function_name: 'runScheduler' } }
+    const draft = await P.runInDeploymentDraft({
+      createDraft: () => appServicesFetch(token, `${base}/drafts`, { method: 'POST', body: {} }),
+      discardDraft: (d) => appServicesFetch(token, `${base}/drafts/${d._id}`, { method: 'DELETE' }),
+      deploy: (d, name) => appServicesFetch(token, `${base}/drafts/${d._id}/deployment`, { method: 'POST', body: { name } }),
+      deployName: `Install atlas-scheduler v${pkg.version}`,
+      apply: async () => {
+        console.log('\nApplying configuration to the Triggers app (draft)...');
+
+        for (const [name, value] of Object.entries(secrets)) {
+          await P.upsertByName({ ...secretsApi, name, body: { name, value } });
+          console.log(`  secret  ${name}`);
         }
+
+        await P.upsertByName({
+          ...valuesApi,
+          name: 'ATLAS_ORG_ID',
+          body: P.buildPlainValueBody('ATLAS_ORG_ID', orgId)
+        });
+        for (const name of Object.keys(secrets)) {
+          await P.upsertByName({ ...valuesApi, name, body: P.buildSecretValueBody(name) });
+        }
+        // Operator-editable values: create if missing, never overwrite customer edits.
+        await P.upsertByName({
+          ...valuesApi,
+          name: 'SCHEDULER_CONFIG',
+          body: P.buildPlainValueBody('SCHEDULER_CONFIG', initialConfig),
+          updateIfExists: false
+        });
+        await P.upsertByName({
+          ...valuesApi,
+          name: 'SCHEDULER_PRESETS',
+          body: P.buildPlainValueBody('SCHEDULER_PRESETS', presets),
+          updateIfExists: false
+        });
+        await P.upsertByName({
+          ...valuesApi,
+          name: 'SCHEDULER_VERSION',
+          body: P.buildPlainValueBody('SCHEDULER_VERSION', pkg.version)
+        });
+
+        const fnIds = {};
+        for (const name of P.RUNTIME_FUNCTIONS) {
+          const res = await P.upsertByName({ ...functionsApi, name, body: P.buildFunctionBody(name, fnSources[name]) });
+          fnIds[name] = res.id;
+          console.log(`  function ${name} (${res.action})`);
+        }
+        if (!fnIds.runScheduler) throw new Error('runScheduler function id is unknown; cannot attach the trigger.');
+
+        const trig = await P.upsertByName({
+          ...triggersApi,
+          name: P.TRIGGER_NAME,
+          body: P.buildScheduledTriggerBody({ functionId: fnIds.runScheduler })
+        });
+        console.log(`  trigger ${P.TRIGGER_NAME} (${trig.action}, every 15 min)`);
+        return { fnIds };
       }
     });
+    console.log(`Deployed draft ${draft.draftId}.`);
 
-    console.log('\nInstallation complete! (Scheduler starts in dryRun: true mode for safety.)');
-    await printOutboundIps(providerChoice);
+    // 7. Post-deploy verification: fail loudly if App Services does not show what we intended.
+    const [fns, trigs, vals, secs] = await Promise.all([
+      appServicesFetch(token, `${base}/functions`),
+      appServicesFetch(token, `${base}/triggers`),
+      appServicesFetch(token, `${base}/values`),
+      appServicesFetch(token, `${base}/secrets`)
+    ]);
+    const gaps = P.findInstallGaps(
+      { functions: fns, triggers: trigs, values: vals, secrets: secs },
+      {
+        functions: P.RUNTIME_FUNCTIONS,
+        trigger: P.TRIGGER_NAME,
+        values: [
+          { name: 'ATLAS_ORG_ID', fromSecret: false },
+          { name: 'SCHEDULER_CONFIG', fromSecret: false },
+          { name: 'SCHEDULER_PRESETS', fromSecret: false },
+          { name: 'SCHEDULER_VERSION', fromSecret: false },
+          ...Object.keys(secrets).map((name) => ({ name, fromSecret: true }))
+        ],
+        secrets: Object.keys(secrets)
+      }
+    );
+    if (gaps.length > 0) {
+      throw new Error(`Post-deploy verification failed:\n  - ${gaps.join('\n  - ')}`);
+    }
+    console.log('Verified: functions, trigger, values, and secrets are deployed.');
+
+    // 8. Runtime Service Account IP access list (required by Atlas "IP Access List for the Administration API").
+    let ipsOk = true;
+    if (runtimeClientId) {
+      ipsOk = await configureOutboundIps({
+        orgId,
+        clientId: runtimeClientId,
+        appRegionId: chosenRegion.id,
+        publicKey: installPub,
+        privateKey: installPriv
+      });
+    }
+
+    if (ipsOk) {
+      console.log('Installation complete! The scheduler starts in dryRun: true mode for safety.');
+    } else {
+      console.log('Installation deployed, but the Service Account IP access list is NOT set. Runtime calls will fail until you run the curl above.');
+      process.exitCode = 1;
+    }
     console.log('Next steps:');
-    console.log('  1. Add the outbound IPs above to your runtime Service Account / API Key access list.');
+    console.log('  1. Grant the runtime Service Account "Project Cluster Manager" on each project you want scheduled.');
     console.log('  2. Run previewUpcomingEvents() in the Atlas UI Function Console to inspect your 7-day schedule.');
     console.log('  3. When ready for live mutations, set dryRun: false in the SCHEDULER_CONFIG Atlas Value.\n');
   } finally {

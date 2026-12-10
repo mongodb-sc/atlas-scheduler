@@ -1805,7 +1805,9 @@ module.exports = {
 } };
   
 function buildRuntime(context) {
-  var config = context.values.get("SCHEDULER_CONFIG") || {};
+  // Bundled defaults are the floor; the operator's stored SCHEDULER_CONFIG wins key-by-key.
+  // This is what lets an in-place upgrade add new keys without rewriting customer config.
+  var config = Object.assign({}, __req("constants").DEFAULT_CONFIG, context.values.get("SCHEDULER_CONFIG") || {});
   var presets = context.values.get("SCHEDULER_PRESETS") || {};
   var orgId = context.values.get("ATLAS_ORG_ID");
   var clientId = context.values.get("ATLAS_CLIENT_ID");

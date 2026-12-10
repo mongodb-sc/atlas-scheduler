@@ -1,3 +1,5 @@
+> **Disclaimer: this repository is untested.** It has not been installed or run against a live MongoDB Atlas organization. Unit tests cover the scheduling logic and the installer's planning, but the live App Services and Atlas Admin API calls are unverified. Expect the first install to fail, and treat every result as unconfirmed until you check it in the Atlas UI.
+
 # Atlas Scheduler
 
 A 100% serverless, tag-driven **MongoDB Atlas cluster scheduler** running exclusively on **MongoDB Atlas Triggers & Functions**. Automatically **pause/resume**, **scale up/down**, and **modify cluster parameters** on repeatable or one-time schedules across your Atlas organization — with an auto-provisioned **M0 audit cluster**, **7-day upcoming event previews**, and **safe in-place upgrades**.
@@ -20,7 +22,7 @@ A 100% serverless, tag-driven **MongoDB Atlas cluster scheduler** running exclus
 We enforce **2-Credential Separation** so high-privilege keys are never stored inside Atlas Secrets:
 
 1. **Install-Time Credential (Local Only — Never Stored in Atlas):**
-   - A Programmatic API Key with `Organization Project Creator` (needed once to create the `atlas-scheduler` project, M0 cluster, and Triggers app).
+   - A Programmatic API Key with `Organization Owner`. Creating the runtime Service Account and its API access list requires Organization Owner. This key is used only during install and is never stored in Atlas Secrets.
 2. **Runtime Credential (Stored in Atlas Secrets):**
    - **Recommended:** An **OAuth2 Service Account** granted **only** `Organization Read Only` + `Project Cluster Manager` on the projects you want scheduled.
    - **Legacy Alternative:** A Programmatic API Key (HTTP Digest) with the same least-privilege roles.
@@ -42,7 +44,7 @@ The installer will:
 1. Ask for your Cloud Provider (`AWS`, `AZURE`, or `GCP`) and show **only regions supported by both Atlas App Services and Atlas Free (M0)** (with an optional toggle for non-M0 regions offering nearest-M0 fallback or linking an existing cluster in the state project).
 2. Create (or reuse) the `atlas-scheduler` project + M0 `scheduler-state` cluster.
 3. Deploy `runScheduler`, `previewUpcomingEvents`, `getAuditHistory`, Values, Secrets, and the 15-minute Scheduled Trigger (starting safely in `dryRun: true`).
-4. Print the **exact Atlas Functions Outbound IP addresses** and the official MongoDB documentation link ([Function Security Outbound IP Access](https://www.mongodb.com/docs/atlas/atlas-ui/triggers/functions/security)) so you can add them to your runtime Service Account / API Key IP Access List.
+4. Bulk-add the region's Atlas Functions outbound IPs to the runtime Service Account's API access list, and print them plus the official MongoDB documentation link ([Function Security Outbound IP Access](https://www.mongodb.com/docs/atlas/atlas-ui/triggers/functions/security)). If the add fails, the installer exits non-zero and prints a `curl` command to add them yourself.
 
 > **Important (IP Access List):** Atlas enables *"Require IP Access List for the Atlas Administration API"* by default. Never disable this setting or use `0.0.0.0/0` — add only the Atlas Functions outbound IPs shown during installation to your runtime Service Account's API Access List.
 

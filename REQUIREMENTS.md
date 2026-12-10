@@ -157,12 +157,12 @@ With automatic TTL indexes to stay well within M0's 512 MB cap:
 Customers must be able to upgrade cleanly without recreating their project, state cluster, secrets, or custom configuration.
 
 ### 11.1 Upgrade Mechanism (`scripts/upgrade.mjs` / `npm run upgrade`)
-1. **Discovery & Version Check:** Reads current deployed version from Atlas Value `SCHEDULER_VERSION` (and `atlas_scheduler.metadata` in the state cluster) and compares against the repo's `package.json` version.
-2. **Dry-Run Preview (`--dry-run`):** Shows the exact version jump, which Atlas Functions will be created/updated, and any new `SCHEDULER_CONFIG` keys that will be added — before touching Atlas.
+1. **Discovery & Version Check:** Reads the installed version from the stamped `SCHEDULER_BUNDLE_VERSION` in the deployed `runScheduler` source (`GET .../functions/{id}` returns `source`) and compares it against the repo's `package.json` version. The Values API does not return stored content, so `SCHEDULER_VERSION` is informational only.
+2. **Dry-Run Preview (`--dry-run`):** Shows the exact version jump and which Atlas Functions will be created/updated, before touching Atlas.
 3. **Atomic App Services Draft Deployment:**
-   - Opens a deployment draft (`POST .../apps/{appId}/drafts`).
-   - Updates **only** Atlas Function source code (and adds new functions if introduced).
-   - Performs a **non-destructive deep-merge** on `SCHEDULER_CONFIG` (adds new default keys introduced in the new version while strictly preserving all customer-configured values).
+   - Opens a deployment draft (`POST .../apps/{appId}/drafts`); on any failure the draft is discarded (`DELETE .../drafts/{draftId}`), so no half-applied state is left behind.
+   - Updates **only** Atlas Function source code (and adds new functions if introduced) via `PUT .../functions/{id}`.
+   - Does **not** rewrite `SCHEDULER_CONFIG`. The runtime merges bundled `DEFAULT_CONFIG` underneath the stored value key-by-key, so new default keys apply automatically while every customer-set key wins.
    - **Never touches** existing Atlas Secrets (`ATLAS_CLIENT_ID`, `ATLAS_CLIENT_SECRET`, `ATLAS_PUBLIC_KEY`, `ATLAS_PRIVATE_KEY`, `WEBHOOK_URL`), `SCHEDULER_PRESETS`, the linked M0 state cluster, or existing Scheduled Trigger cadence/state.
    - Deploys the draft atomically (`POST .../drafts/{draftId}/deployment`) and updates `SCHEDULER_VERSION`.
 4. **Idempotent State Migrations:** `ensureIndexes()` and any schema migrations in `atlas_scheduler` run idempotently on upgrade/startup without dropping or modifying existing audit documents (`runs`, `executions`, `locks`).

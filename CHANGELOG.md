@@ -1,6 +1,23 @@
 # Changelog
 
-All notable changes to **Atlas Tag Scheduler** are documented in this file.
+All notable changes to **Atlas Scheduler** are documented in this file.
+
+## [Unreleased]
+### Fixed
+- Installer now runs every App Services change inside one deployment draft and deploys it atomically; any failure discards the draft.
+- Installer no longer swallows errors (`.catch(() => {})` removed). Secrets, Values, Functions, and the Trigger are find-or-create by name, so re-runs update rather than duplicate.
+- Installer no longer falls back to `apps[0]` when the `Triggers` app is not found.
+- Installer waits for the M0 state cluster to reach `IDLE` before linking the Triggers app to it.
+- Trigger is created with a top-level `function_id` (verified App Services v3 shape).
+- Post-deploy verification fails the install if functions, trigger, values (`from_secret`), or secrets are not in place.
+- Runtime Service Account is found by name and a fresh secret is minted on re-run (no duplicate Service Accounts). Granting it project roles is still a manual step.
+- Outbound IP lookup is strictly region-filtered; no fallback to other regions of the same provider.
+- Upgrader uses the same draft/atomic logic, reads the installed version from the stamped bundle, and no longer rewrites `SCHEDULER_CONFIG`. The runtime merges bundled defaults under the stored config.
+
+### Changed
+- README states at the top that this repository is untested against a live Atlas organization.
+- Function bundles are private (`private: true`); they are still callable by Triggers and the Function console.
+- Bundles stamp `SCHEDULER_BUNDLE_VERSION` for upgrade detection.
 
 ## [1.0.0] - 2026-12-10
 ### Added

@@ -149,9 +149,35 @@ function computeUpgradePlan(opts) {
   };
 }
 
+function extractRegionOutboundIps(controlPlaneData, appRegionId) {
+  if (!controlPlaneData || !appRegionId) {
+    return { matchedRegion: null, ips: [] };
+  }
+  const dashIdx = appRegionId.indexOf('-');
+  if (dashIdx === -1) return { matchedRegion: null, ips: [] };
+  const providerKey = appRegionId.slice(0, dashIdx).toLowerCase();
+  const regionSlug = appRegionId.slice(dashIdx + 1).toLowerCase();
+
+  // Strict: only the selected region's IPs. Never fall back to other regions of the same
+  // provider; an over-broad access list is worse than a loud failure.
+  const outMap = (controlPlaneData.outbound && controlPlaneData.outbound[providerKey]) || {};
+  if (Array.isArray(outMap[regionSlug]) && outMap[regionSlug].length > 0) {
+    return { matchedRegion: regionSlug, ips: outMap[regionSlug].slice() };
+  }
+  return { matchedRegion: null, ips: [] };
+}
+
+function buildBulkAccessListEntries(ips) {
+  return (ips || []).map(function (ip) {
+    return ip.indexOf('/') !== -1 ? { cidrBlock: ip } : { ipAddress: ip };
+  });
+}
+
 module.exports = {
   intersectAppAndM0Regions,
   findNearestM0Region,
   mergeConfigNonDestructively,
-  computeUpgradePlan
+  computeUpgradePlan,
+  extractRegionOutboundIps,
+  buildBulkAccessListEntries
 };
