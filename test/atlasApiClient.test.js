@@ -75,4 +75,30 @@ describe('atlasApiClient', () => {
     assert.equal(http.calls[0].req.username, 'pub123');
     assert.equal(http.calls[0].req.password, 'priv456');
   });
+
+  it('sends PATCH bodies as plain JSON numbers, never Extended JSON $numberDouble wrappers', async () => {
+    const http = makeHttpMock([
+      jsonResp(200, { id: 'c1' })
+    ]);
+    const client = createAtlasApiClient({
+      http: http,
+      authMode: 'digest',
+      publicKey: 'pub',
+      privateKey: 'priv',
+      orgId: 'org1',
+      apiVersion: '2025-03-12'
+    });
+
+    await client.patchCluster('p1', 'test-m10', {
+      replicationSpecs: [{ regionConfigs: [{ priority: 7, electableSpecs: { instanceSize: 'M20', nodeCount: 3 } }] }]
+    });
+
+    const req = http.calls[0].req;
+    assert.equal(typeof req.body, 'string', 'body must be a JSON string, not an object Atlas Functions would EJSON-encode');
+    assert.equal(req.encodeBodyAsJSON, undefined);
+    assert.doesNotMatch(req.body, /\$numberDouble|\$numberInt|\$numberLong/);
+    const parsed = JSON.parse(req.body);
+    assert.equal(parsed.replicationSpecs[0].regionConfigs[0].priority, 7);
+    assert.equal(parsed.replicationSpecs[0].regionConfigs[0].electableSpecs.nodeCount, 3);
+  });
 });

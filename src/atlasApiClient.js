@@ -81,8 +81,9 @@ function createAtlasApiClient(opts) {
     }
 
     if (bodyObj !== undefined) {
-      req.body = bodyObj;
-      req.encodeBodyAsJSON = true;
+      // Serialize ourselves. Atlas Functions' encodeBodyAsJSON uses Extended JSON, which turns
+      // every JS number into {"$numberDouble": "7"}; the Admin API rejects that (live test, 2026-12-11).
+      req.body = JSON.stringify(bodyObj);
     }
 
     const fn = method === 'GET' ? http.get : (method === 'PATCH' ? http.patch : http.post);
