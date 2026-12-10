@@ -78,11 +78,16 @@ async function main() {
     // The Values API does not return stored content, so the runtime (not this script) merges
     // new bundled defaults under the operator's SCHEDULER_CONFIG. We never rewrite that value.
     // Installed version is read from the deployed runScheduler source (GET returns `source`).
+    // The version string alone can't tell builds apart (it stays 1.0.0 across fixes), so also
+    // compare the full deployed source with the local build.
     const deployedRun = existingFns.find((f) => f.name === 'runScheduler');
     let installedVersion = null;
+    let deployedMatchesLocal = null;
     if (deployedRun) {
       const fnDetail = await appServicesFetch(token, `${base}/functions/${deployedRun._id}`);
       installedVersion = P.parseBundleVersion(fnDetail.source);
+      const localSource = fs.readFileSync(path.join(rootDir, 'atlas-app', 'functions', 'runScheduler.js'), 'utf8');
+      deployedMatchesLocal = fnDetail.source === localSource;
     }
 
     const plan = computeUpgradePlan({
@@ -94,6 +99,15 @@ async function main() {
 
     console.log('Upgrade plan:');
     console.log(`  Target version:      v${plan.toVersion} (installed: ${plan.fromVersion})`);
+    console.log(
+      `  Deployed code:       ${
+        deployedMatchesLocal === null
+          ? 'unknown (no runScheduler found)'
+          : deployedMatchesLocal
+            ? 'MATCHES local build (nothing to change)'
+            : 'DIFFERS from local build (upgrade will push the new code)'
+      }`
+    );
     console.log(`  Functions to create: ${plan.functionsToCreate.join(', ') || '(none)'}`);
     console.log(`  Functions to update: ${plan.functionsToUpdate.join(', ') || '(none)'}`);
     console.log('  SCHEDULER_CONFIG:    NOT rewritten; new defaults apply automatically (customer keys win)');
