@@ -1,10 +1,11 @@
-# Atlas Tag Scheduler
+# Atlas Scheduler
 
 A 100% serverless, tag-driven **MongoDB Atlas cluster scheduler** running exclusively on **MongoDB Atlas Triggers & Functions**. Automatically **pause/resume**, **scale up/down**, and **modify cluster parameters** on repeatable or one-time schedules across your Atlas organization — with an auto-provisioned **M0 audit cluster**, **7-day upcoming event previews**, and **safe in-place upgrades**.
 
 ---
 
 ## Features
+
 - **Zero External Infrastructure:** Runs entirely on Atlas Scheduled Triggers & Functions.
 - **Pause, Resume, Scale & Arbitrary `PATCH`:** Supports tier scaling (`M10` ↔ `M80`), disk/IOPS, electable/RO/analytics nodes, auto-scaling bounds, and safe dot-path cluster parameters.
 - **Repeatable & One-Time Schedules:** `DAILY`, day-of-week (`MON-FRI`, `SAT+SUN`), day-of-month (`DOM 1+15`), and `ONCE YYYY-MM-DD HH.MM` with a pure-JS DST-aware timezone engine.
@@ -37,15 +38,18 @@ npm run install:atlas
 ```
 
 The installer will:
+
 1. Ask for your Cloud Provider (`AWS`, `AZURE`, or `GCP`) and show **only regions supported by both Atlas App Services and Atlas Free (M0)** (with an optional toggle for non-M0 regions offering nearest-M0 fallback or linking an existing cluster in the state project).
 2. Create (or reuse) the `atlas-scheduler` project + M0 `scheduler-state` cluster.
-3. Deploy `runScheduler`, `previewUpcomingEvents`, `getAuditHistory`, Values, Secrets, and the 15-minute Scheduled Trigger (starting safely in **`dryRun: true`**).
+3. Deploy `runScheduler`, `previewUpcomingEvents`, `getAuditHistory`, Values, Secrets, and the 15-minute Scheduled Trigger (starting safely in `dryRun: true`).
 4. Print the **exact Atlas Functions Outbound IP addresses** and the official MongoDB documentation link ([Function Security Outbound IP Access](https://www.mongodb.com/docs/atlas/atlas-ui/triggers/functions/security)) so you can add them to your runtime Service Account / API Key IP Access List.
 
 > **Important (IP Access List):** Atlas enables *"Require IP Access List for the Atlas Administration API"* by default. Never disable this setting or use `0.0.0.0/0` — add only the Atlas Functions outbound IPs shown during installation to your runtime Service Account's API Access List.
 
 ### Manual Atlas UI Installation
+
 If you prefer manual setup:
+
 1. Create a dedicated project (`atlas-scheduler`) and an M0 cluster (`scheduler-state`).
 2. Under **Triggers → Linked Data Sources**, link `scheduler-state` as `mongodb-atlas`.
 3. Under **Values & Secrets**, create Secrets for `ATLAS_CLIENT_ID` & `ATLAS_CLIENT_SECRET` (or `ATLAS_PUBLIC_KEY` & `ATLAS_PRIVATE_KEY`), plus Values `ATLAS_ORG_ID`, `SCHEDULER_CONFIG`, `SCHEDULER_PRESETS`, and `SCHEDULER_VERSION`.
@@ -59,6 +63,7 @@ If you prefer manual setup:
 All tags strictly use Atlas-allowed characters (`A-Z`, `a-z`, `0-9`, space, `;`, `@`, `_`, `-`, `.`, `+`).
 
 ### Control Tags
+
 | Tag Key | Example Value | Description |
 |---|---|---|
 | `sched_tz` | `America_New_York`, `Asia_Kolkata`, `UTC+05.30` | Cluster schedule timezone (default: `UTC`) |
@@ -67,6 +72,7 @@ All tags strictly use Atlas-allowed characters (`A-Z`, `a-z`, `0-9`, space, `;`,
 | `sched_preset` | `weekday_dev` | Attach named profile(s) from `SCHEDULER_PRESETS` |
 
 ### Rule Tags (`sched_<ruleName>` = `<when>@<action>`)
+
 | Use Case | Tag Key | Tag Value |
 |---|---|---|
 | Pause weekdays at 8 PM | `sched_night_off` | `MON-FRI 20.00@pause` |
@@ -92,6 +98,7 @@ exports({ days: 14, projectIds: ["<projectId>"], clusterNames: ["api-staging"] }
 ```
 
 To inspect past executions from the M0 state cluster, run `getAuditHistory`:
+
 ```javascript
 exports({ days: 7, status: "applied" })
 ```
@@ -121,4 +128,5 @@ This project is inspired by [wbleonard/atlas-cluster-automation-v2](https://gith
 ---
 
 ## Terraform / IaC Note
+
 If you manage Atlas clusters with Terraform (`mongodbatlas_advanced_cluster`), add `lifecycle { ignore_changes = [paused, replication_specs] }` on scheduled clusters so `terraform apply` does not revert scheduled scaling/pausing.
