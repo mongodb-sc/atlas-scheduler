@@ -9,7 +9,7 @@ A 100% serverless, tag-driven **MongoDB Atlas cluster scheduler** running exclus
 - **Pause, Resume, Scale & Arbitrary `PATCH`:** Supports tier scaling (`M10` ↔ `M80`), disk/IOPS, electable/RO/analytics nodes, auto-scaling bounds, and safe dot-path cluster parameters.
 - **Repeatable & One-Time Schedules:** `DAILY`, day-of-week (`MON-FRI`, `SAT+SUN`), day-of-month (`DOM 1+15`), and `ONCE YYYY-MM-DD HH.MM` with a pure-JS DST-aware timezone engine.
 - **7-Day Upcoming Events Preview:** Run `previewUpcomingEvents()` directly from the Atlas UI Function Console to inspect upcoming events, diffs, and warnings.
-- **M0 Audit & Idempotency State:** Auto-provisions a free M0 cluster in a dedicated `atlas-tag-scheduler` project to store `runs`, `executions`, and `locks` (with 90-day TTL indexes).
+- **M0 Audit & Idempotency State:** Auto-provisions a free M0 cluster in a dedicated `atlas-scheduler` project to store `runs`, `executions`, and `locks` (with 90-day TTL indexes).
 - **Enterprise Security Guardrails:** Starts in `dryRun: true`, enforces `protectedTags` (e.g., `environment: production`), blocks destructive `patch` fields by default, and enforces `maxInstanceSize` / `maxDiskSizeGB` spend caps.
 
 ---
@@ -19,7 +19,7 @@ A 100% serverless, tag-driven **MongoDB Atlas cluster scheduler** running exclus
 We enforce **2-Credential Separation** so high-privilege keys are never stored inside Atlas Secrets:
 
 1. **Install-Time Credential (Local Only — Never Stored in Atlas):**
-   - A Programmatic API Key with `Organization Project Creator` (needed once to create the `atlas-tag-scheduler` project, M0 cluster, and Triggers app).
+   - A Programmatic API Key with `Organization Project Creator` (needed once to create the `atlas-scheduler` project, M0 cluster, and Triggers app).
 2. **Runtime Credential (Stored in Atlas Secrets):**
    - **Recommended:** An **OAuth2 Service Account** granted **only** `Organization Read Only` + `Project Cluster Manager` on the projects you want scheduled.
    - **Legacy Alternative:** A Programmatic API Key (HTTP Digest) with the same least-privilege roles.
@@ -29,8 +29,8 @@ We enforce **2-Credential Separation** so high-privilege keys are never stored i
 ## Quick Start (Automated Installation)
 
 ```bash
-git clone https://github.com/<your-org>/atlas-tag-scheduler.git
-cd atlas-tag-scheduler
+git clone https://github.com/mongodb-sc/atlas-scheduler.git
+cd atlas-scheduler
 npm test
 npm run build
 npm run install:atlas
@@ -38,7 +38,7 @@ npm run install:atlas
 
 The installer will:
 1. Ask for your Cloud Provider (`AWS`, `AZURE`, or `GCP`) and show **only regions supported by both Atlas App Services and Atlas Free (M0)** (with an optional toggle for non-M0 regions offering nearest-M0 fallback or linking an existing cluster in the state project).
-2. Create (or reuse) the `atlas-tag-scheduler` project + M0 `scheduler-state` cluster.
+2. Create (or reuse) the `atlas-scheduler` project + M0 `scheduler-state` cluster.
 3. Deploy `runScheduler`, `previewUpcomingEvents`, `getAuditHistory`, Values, Secrets, and the 15-minute Scheduled Trigger (starting safely in **`dryRun: true`**).
 4. Print the **exact Atlas Functions Outbound IP addresses** and the official MongoDB documentation link ([Function Security Outbound IP Access](https://www.mongodb.com/docs/atlas/atlas-ui/triggers/functions/security)) so you can add them to your runtime Service Account / API Key IP Access List.
 
@@ -46,7 +46,7 @@ The installer will:
 
 ### Manual Atlas UI Installation
 If you prefer manual setup:
-1. Create a dedicated project (`atlas-tag-scheduler`) and an M0 cluster (`scheduler-state`).
+1. Create a dedicated project (`atlas-scheduler`) and an M0 cluster (`scheduler-state`).
 2. Under **Triggers → Linked Data Sources**, link `scheduler-state` as `mongodb-atlas`.
 3. Under **Values & Secrets**, create Secrets for `ATLAS_CLIENT_ID` & `ATLAS_CLIENT_SECRET` (or `ATLAS_PUBLIC_KEY` & `ATLAS_PRIVATE_KEY`), plus Values `ATLAS_ORG_ID`, `SCHEDULER_CONFIG`, `SCHEDULER_PRESETS`, and `SCHEDULER_VERSION`.
 4. Copy-paste the 3 built files from `atlas-app/functions/` (`runScheduler.js`, `previewUpcomingEvents.js`, `getAuditHistory.js`) into **Triggers → Functions**.

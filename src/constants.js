@@ -26,7 +26,7 @@ const DEFAULT_CONFIG = {
   auditRetentionDays: 90,
   webhookMode: 'actions_and_errors', // 'errors_only' | 'actions_and_errors' | 'all' | 'off'
   maxRuntimeSeconds: 240,
-  stateDbName: 'atlas_tag_scheduler',
+  stateDbName: 'atlas_scheduler',
   stateServiceName: 'mongodb-atlas'
 };
 

@@ -147,7 +147,7 @@ async function main() {
     ).trim().toUpperCase();
 
     // Ensure or create dedicated state project
-    const stateProjectName = process.env.SCHEDULER_PROJECT_NAME || 'atlas-tag-scheduler';
+    const stateProjectName = process.env.SCHEDULER_PROJECT_NAME || 'atlas-scheduler';
     const existingGroups = await atlasV2DigestFetch(`${ATLAS_V2}/orgs/${orgId}/groups`, {
       publicKey: installPub,
       privateKey: installPriv

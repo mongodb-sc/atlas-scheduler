@@ -41,7 +41,7 @@ const DEFAULT_CONFIG = {
   auditRetentionDays: 90,
   webhookMode: 'actions_and_errors', // 'errors_only' | 'actions_and_errors' | 'all' | 'off'
   maxRuntimeSeconds: 240,
-  stateDbName: 'atlas_tag_scheduler',
+  stateDbName: 'atlas_scheduler',
   stateServiceName: 'mongodb-atlas'
 };
 
@@ -1354,7 +1354,7 @@ function createStateStore(mongodbService, dbName, retentionDays) {
     };
   }
 
-  const db = mongodbService.db(dbName || 'atlas_tag_scheduler');
+  const db = mongodbService.db(dbName || 'atlas_scheduler');
   const runsCol = db.collection('runs');
   const executionsCol = db.collection('executions');
   const locksCol = db.collection('locks');
@@ -1455,7 +1455,7 @@ async function sendWebhookNotification(opts) {
           { type: 'section', text: { type: 'mrkdwn', text: text } }
         ]
       }
-    : { event: 'atlas_tag_scheduler_run', summary: summary };
+    : { event: 'atlas_scheduler_run', summary: summary };
 
   await http.post({
     url: webhookUrl,
@@ -1836,7 +1836,7 @@ function buildRuntime(context) {
   }
   var stateStore = stateMod.createStateStore(
     mdbService,
-    config.stateDbName || "atlas_tag_scheduler",
+    config.stateDbName || "atlas_scheduler",
     config.auditRetentionDays || 90
   );
 

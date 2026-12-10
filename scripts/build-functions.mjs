@@ -82,7 +82,7 @@ function buildRuntime(context) {
   }
   var stateStore = stateMod.createStateStore(
     mdbService,
-    config.stateDbName || "atlas_tag_scheduler",
+    config.stateDbName || "atlas_scheduler",
     config.auditRetentionDays || 90
   );
 

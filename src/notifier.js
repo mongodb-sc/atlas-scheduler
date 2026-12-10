@@ -35,7 +35,7 @@ async function sendWebhookNotification(opts) {
           { type: 'section', text: { type: 'mrkdwn', text: text } }
         ]
       }
-    : { event: 'atlas_tag_scheduler_run', summary: summary };
+    : { event: 'atlas_scheduler_run', summary: summary };
 
   await http.post({
     url: webhookUrl,

@@ -19,7 +19,7 @@
     - The App Services → Atlas region-name mapping (e.g., `aws-us-east-1` → `US_EAST_1`, `azure-eastus2` → `US_EAST_2`) is a static table in the installer, validated at runtime against the `availableRegions` response. Any App Services region without a verified mapping is not offered.
     - Region proximity for the nearest-M0 fallback uses a static table of approximate geographic coordinates per Atlas region (no `Intl` dependency).
 - **Auto-Provisioned M0 State & Audit Cluster:**
-  - During setup, `scripts/install.mjs` creates a dedicated Atlas Project (default: `atlas-tag-scheduler`, idempotent if it already exists) and provisions an **M0 Free Tier** cluster (`scheduler-state`, `providerName: "TENANT"`) in the **same cloud provider and region** as the chosen Triggers deployment. If the chosen region does not host M0, the installer applies the M0 eligibility rules in Section 2 (nearest-M0 fallback with warning, or an existing state-project cluster).
+  - During setup, `scripts/install.mjs` creates a dedicated Atlas Project (default: `atlas-scheduler`, idempotent if it already exists) and provisions an **M0 Free Tier** cluster (`scheduler-state`, `providerName: "TENANT"`) in the **same cloud provider and region** as the chosen Triggers deployment. If the chosen region does not host M0, the installer applies the M0 eligibility rules in Section 2 (nearest-M0 fallback with warning, or an existing state-project cluster).
   - Links the M0 cluster as the `mongodb-atlas` data source for the Triggers app and automatically adds its project ID to `excludedProjectIds`.
   - **Bring-Your-Own Cluster Option (corrected):** A user-supplied **connection string is NOT supported**. Atlas App Services linked data sources must be clusters in the same Atlas project as the Triggers app, and Atlas Functions cannot connect to clusters in other projects with a MongoDB driver (accessed only via `context.services.get("mongodb-atlas")`). The BYO option is therefore: link an **existing cluster in the state project** (any tier, including M10+ in any region) via its `clusterName`. This is also the path for org M0 quota limits.
 - **Atlas Function Runtime Constraints:**
@@ -57,7 +57,7 @@
 - Organization-wide discovery via Atlas Admin API v2 (`/api/atlas/v2/orgs/{orgId}/groups` → `/groups/{groupId}/clusters`) with pagination and `429` backoff.
 - Configurable targeting filters:
   - `includedProjectIds` (allowlist; empty = all projects except excluded)
-  - `excludedProjectIds` (denylist; auto-includes the `atlas-tag-scheduler` state project)
+  - `excludedProjectIds` (denylist; auto-includes the `atlas-scheduler` state project)
   - `excludedClusterNames` (optional cluster denylist)
 
 ---
@@ -115,7 +115,7 @@ Format: `<when>@<action>`
 
 ---
 
-## 7. State & Audit Database Schema (`atlas_tag_scheduler` on Linked M0)
+## 7. State & Audit Database Schema (`atlas_scheduler` on Linked M0)
 With automatic TTL indexes to stay well within M0's 512 MB cap:
 - **`runs`** (TTL: 90 days): Trigger run summaries (`runId`, `startedAt`, `finishedAt`, `windowStart`, `windowEnd`, `dryRun`, counts).
 - **`executions`** (TTL: 90 days): Per-cluster action audit records (`runId`, `timestamp`, `projectId`, `projectName`, `clusterName`, `ruleName`, `source`, `scheduleType`, `actionSummary`, `patchPayload`, `previousState`, `status`, `errorMessage`, `durationMs`).
@@ -137,7 +137,7 @@ With automatic TTL indexes to stay well within M0's 512 MB cap:
 - **Automated Installer (`scripts/install.mjs`):**
   - Interactive & env-var modes.
   - Lets users pick **only Atlas App Services–supported Cloud Providers & Regions** (dynamically fetched via `/provider_regions` + curated fallback).
-  - Auto-provisions `atlas-tag-scheduler` project + M0 `scheduler-state` cluster in matching provider/region (or links existing cluster).
+  - Auto-provisions `atlas-scheduler` project + M0 `scheduler-state` cluster in matching provider/region (or links existing cluster).
   - Deploys Functions, Values, Secrets, and Scheduled Trigger.
   - Displays the **exact Outbound IP Access List** for the chosen provider/region + official MongoDB IP list reference URL, with optional automatic addition to the runtime Service Account's IP Access List.
 - **Manual Atlas UI Guide & Complete `README.md`:** Least-privilege RBAC guide, IP Access List instructions, Terraform `ignore_changes` guidance, Tag & Preset Cookbook, and `previewUpcomingEvents` / `getAuditHistory` examples.
@@ -157,7 +157,7 @@ With automatic TTL indexes to stay well within M0's 512 MB cap:
 Customers must be able to upgrade cleanly without recreating their project, state cluster, secrets, or custom configuration.
 
 ### 11.1 Upgrade Mechanism (`scripts/upgrade.mjs` / `npm run upgrade`)
-1. **Discovery & Version Check:** Reads current deployed version from Atlas Value `SCHEDULER_VERSION` (and `atlas_tag_scheduler.metadata` in the state cluster) and compares against the repo's `package.json` version.
+1. **Discovery & Version Check:** Reads current deployed version from Atlas Value `SCHEDULER_VERSION` (and `atlas_scheduler.metadata` in the state cluster) and compares against the repo's `package.json` version.
 2. **Dry-Run Preview (`--dry-run`):** Shows the exact version jump, which Atlas Functions will be created/updated, and any new `SCHEDULER_CONFIG` keys that will be added — before touching Atlas.
 3. **Atomic App Services Draft Deployment:**
    - Opens a deployment draft (`POST .../apps/{appId}/drafts`).
@@ -165,7 +165,7 @@ Customers must be able to upgrade cleanly without recreating their project, stat
    - Performs a **non-destructive deep-merge** on `SCHEDULER_CONFIG` (adds new default keys introduced in the new version while strictly preserving all customer-configured values).
    - **Never touches** existing Atlas Secrets (`ATLAS_CLIENT_ID`, `ATLAS_CLIENT_SECRET`, `ATLAS_PUBLIC_KEY`, `ATLAS_PRIVATE_KEY`, `WEBHOOK_URL`), `SCHEDULER_PRESETS`, the linked M0 state cluster, or existing Scheduled Trigger cadence/state.
    - Deploys the draft atomically (`POST .../drafts/{draftId}/deployment`) and updates `SCHEDULER_VERSION`.
-4. **Idempotent State Migrations:** `ensureIndexes()` and any schema migrations in `atlas_tag_scheduler` run idempotently on upgrade/startup without dropping or modifying existing audit documents (`runs`, `executions`, `locks`).
+4. **Idempotent State Migrations:** `ensureIndexes()` and any schema migrations in `atlas_scheduler` run idempotently on upgrade/startup without dropping or modifying existing audit documents (`runs`, `executions`, `locks`).
 5. **Backward-Compatible Tag Grammar:** New versions remain backward-compatible with v1 cluster tags (emitting deprecation warnings in `previewUpcomingEvents` if any syntax is ever superseded).
 6. **Rollback Path:** Customers can roll back either via **Atlas Triggers Deployment History** or by checking out the previous git tag (`git checkout v1.x.x`) and running `npm run upgrade`.
 

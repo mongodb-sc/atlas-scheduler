@@ -14,7 +14,7 @@ function createStateStore(mongodbService, dbName, retentionDays) {
     };
   }
 
-  const db = mongodbService.db(dbName || 'atlas_tag_scheduler');
+  const db = mongodbService.db(dbName || 'atlas_scheduler');
   const runsCol = db.collection('runs');
   const executionsCol = db.collection('executions');
   const locksCol = db.collection('locks');
