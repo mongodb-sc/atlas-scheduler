@@ -13,13 +13,13 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 42 |
-| Passed | 16 |
-| Partial Pass | 3 (`T10`, `T14`, `T34`) |
+| Passed | 17 |
+| Partial Pass | 6 (`T10`, `T14`, `T30`, `T31`, `T32`, `T34`) |
 | Failed | 0 |
 | In progress | 0 |
 | Blocked / N/A | 0 |
-| Not started | 23 |
-| **Coverage** | **16 / 42 passed (38%), 3 partial (45% exercised)** |
+| Not started | 19 |
+| **Coverage** | **17 / 42 passed (40%), 6 partial (55% exercised)** |
 
 ---
 
@@ -58,10 +58,10 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T27` | P1 | 5 — Lifecycle | Arbitrary dot-path `patch` (e.g., `diskWarmingMode` / `backupEnabled`) & named `preset` | Not started | — |
 | `T28` | P1 | 6 — Cleanup | `autoCleanupOneTimeTags: true` removes expired `sched_*` `ONCE` tags on `IDLE` cluster, keeps others | Not started | — |
 | `T29` | P2 | 6 — Cleanup | `autoCleanupOneTimeTags: false` preserves expired `ONCE` tags (Terraform/IaC mode) | Not started | — |
-| `T30` | P1 | 7 — Security | `blockedPatchPaths` (`terminationProtectionEnabled false`, `paused` in patch, disabling backups) | Not started | — |
-| `T31` | P1 | 7 — Security | Spend caps block `scale M200` (> `maxInstanceSize`) and `disk 4096` (> `maxDiskSizeGB`) | Not started | — |
-| `T32` | P1 | 7 — Security | `protectedTags` (`environment: production`) blocks `pause` (`block_pause`) & all (`block_all`) | Not started | — |
-| `T33` | P1 | 7 — Security | Malformed tag fault isolation (`sched_broken = NOT_A_VALID_RULE` warns; valid rules still run) | Not started | — |
+| `T30` | P1 | 7 — Security | `blockedPatchPaths` (`terminationProtectionEnabled false`, `paused` in patch, disabling backups) | Partial Pass | Preview (`dryRun` on): `patch terminationProtectionEnabled false` flagged `Patch path ... blocked by security policy` with `isCurrentlyNoOp: true` and empty diff. `paused` and `backupEnabled` paths and `runScheduler` enforcement not yet run |
+| `T31` | P1 | 7 — Security | Spend caps block `scale M200` (> `maxInstanceSize`) and `disk 4096` (> `maxDiskSizeGB`) | Partial Pass | Preview: `scale M200` blocked (`exceeds max bound "M80"`) and `scale disk 4096` blocked (`exceeds maxDiskSizeGB 2048`). `dryRun` on, so no mutation. Combined `M10;disk 4096` form and `runScheduler` enforcement not yet run |
+| `T32` | P1 | 7 — Security | `protectedTags` (`environment: production`) blocks `pause` (`block_pause`) & all (`block_all`) | Partial Pass | Preview with `environment: production`: `pause` blocked (`Pause blocked on protected cluster (protectedTagMode=block_pause)`). `block_all` not yet tested. Tag removed |
+| `T33` | P1 | 7 — Security | Malformed tag fault isolation (`sched_broken = NOT_A_VALID_RULE` warns; valid rules still run) | Pass | Preview: `sched_t33_broken` warned `missing "@" separator: NOT_A_VALID_RULE`. Valid `sched_t33_good` (22:00 IST, `scale M20`) and `sched_test_daily` still evaluated with 0 errors. Temporary tags removed |
 | `T34` | P2 | 8 — Alerts | Run summary webhook (Google Chat tested; Slack/Teams/Discord/generic untested → max `Partial Pass`) & `webhookMode` | Partial Pass | Google Chat run summary received: `DRY RUN | Bucket 2026-12-11T12:00 | Scanned 3 | Applied 0 | DryRun 1 | Skipped 0 | Errors 0` with the `[DRY_RUN]` line. Slack, Teams, Discord, and generic webhooks are untested |
 | `T35` | P2 | 8 — Alerts | Daily 9 AM 24h digest in `defaultTimezone` + daily idempotency lock (`daily_digest:YYYY-MM-DD`) | Not started | — |
 | `T36` | P1 | 8 — Alerts | 5-function modular delegation (`runScheduler` → `evaluateAndApplyCluster` + `sendNotifications`) | Not started | — |
@@ -348,6 +348,7 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-11 18:56 | `T30`, `T31`, `T32`, `T33` | Partial / Partial / Partial / Pass | Preview on `test-m10` (`dryRun` on): `terminationProtectionEnabled` patch blocked; `M200` and `disk 4096` blocked by spend caps; `pause` blocked by `protectedTags` (`block_pause`); malformed tag warned while valid rules still evaluated. Temporary tags removed (GET verified: only `sched_tz` and `sched_test_daily` remain). `runScheduler` enforcement, `block_all`, and remaining patch paths still to test |
 | 2026-12-11 18:13 | `T12` | Pass | `sched_tz` set to `America_New_York` on `test-m10`. Preview gave `timestampUtc` 2026-12-12T04:00Z and `timestampLocal` 2026-12-11T23:00:00-05:00 with `outputTimezone` America_New_York; default output in Asia_Kolkata gave 09:30 IST. Restored `Asia_Kolkata`. DST covered by unit tests only |
 | 2026-12-11 17:50 | `T11` | Fail | TTL and unique indexes missing on `atlas_scheduler` (`runs`, `executions` only `_id`; `locks` absent). `ensureIndexes` swallows errors. Read-only DB user `scheduler_readonly_check` created for the check (remove at T41) |
 | 2026-12-11 17:33 | `T09`, `T34` | Pass / Partial | Dry-run audit row and Google Chat summary confirmed. `test-m10` still M10. Only Google Chat tested |
