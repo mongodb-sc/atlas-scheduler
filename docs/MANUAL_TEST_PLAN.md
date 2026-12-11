@@ -12,14 +12,14 @@ This is the living end-to-end manual test plan for validating **every feature** 
 
 | Metric | Count |
 |---|---|
-| Total test cases | 41 |
+| Total test cases | 42 |
 | Passed | 13 |
 | Partial Pass | 2 (`T10`, `T34`) |
 | Failed | 0 |
 | In progress | 0 |
 | Blocked / N/A | 0 |
-| Not started | 26 |
-| **Coverage** | **13 / 41 passed (32%), 2 partial (37% exercised)** |
+| Not started | 27 |
+| **Coverage** | **13 / 42 passed (31%), 2 partial (36% exercised)** |
 
 ---
 
@@ -70,6 +70,7 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T39` | P3 | 9 — Upgrade | Rollback path (Atlas Deployment History or `git checkout <prev>` + `npm run upgrade`) | Not started | — |
 | `T40` | P0 | 10 — Teardown | Terminate `test-m10` and clean up `scheduler-e2e-test` | Not started | — |
 | `T41` | P0 | 10 — Teardown | Rotate/revoke Org Owner key, exposed webhooks, temporary DB user & `~/.atlas-scheduler-state-uri` | Not started | — |
+| `T42` | P1 | 4 — Scaling | Bounded catch-up (`catchUpWindowMinutes`): partial failure retries only failed actions next cycle; succeeded actions locked and never retried | Not started | — |
 
 ---
 
@@ -226,6 +227,13 @@ Test `scale search +1` / `scale search_nodes` (mark `N/A` if no dedicated Search
 - **Pass:** Scales Search deployment via `/search/deployment`, or marked `N/A`.
 
 ---
+
+### `T42` — Bounded catch-up & partial-failure retry (`catchUpWindowMinutes`)
+1. With `dryRun: false` and `catchUpWindowMinutes: 60`, set a `ONCE` rule whose scheduled time is 15–30 minutes in the past (still inside the 60-minute catch-up window, with no lock recorded yet).
+2. Wait for the next 15-minute run.
+3. Verify the missed rule executes (`isCatchUp: true`, `scheduledBucketKey` set to the original bucket) and writes a lock keyed by `scheduledBucketKey`.
+4. Wait for the following 15-minute run and verify the already-succeeded rule is **not** retried (`actionsApplied: 0`, `skippedCount: 0`).
+- **Pass:** Failed/missed action inside `catchUpWindowMinutes` is automatically caught up; once succeeded, its lock prevents any retry in subsequent cycles. (Multi-cluster 3-succeed/2-fail partial failure and expiry boundary are also covered by unit tests.)
 
 ## Phase 5 — Live Mutations: Pause, Resume & Patch
 

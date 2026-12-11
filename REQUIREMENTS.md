@@ -105,7 +105,7 @@ Format: `<action>@<when>`
 
 ## 6. Execution Engine & Safety Rules
 - **Trigger Cadence:** Scheduled Trigger running every **15 minutes** (configurable: `5`, `10`, `15`, or `30` minutes via `SCHEDULER_CONFIG.windowMinutes`, kept in step with the trigger cron).
-- **Bucketed Time-Window Evaluation:** Evaluates discrete buckets (e.g., `[08:00, 08:15)`) to avoid jitter misses or double-firing.
+- **Bucketed Time-Window Evaluation & Bounded Catch-Up:** Evaluates discrete buckets (e.g., `[08:00, 08:15)`) plus a configurable lookback window (`SCHEDULER_CONFIG.catchUpWindowMinutes`, default `60`, set `0` to disable). Locks are keyed by each rule's scheduled bucket (`projectId:clusterName:ruleName:scheduledBucketKey`) and persisted immediately after each cluster succeeds. If a cycle partially fails (e.g., 3 of 5 clusters succeed and 2 fail via API error, unhandled exception, or timeout), the next cycle automatically retries **only** the failed/missed actions; already-succeeded actions are locked and never retried. Across different buckets in the catch-up window, a newer scheduled rule in the same category supersedes an older missed one.
 - **Precedence:**
   1. `ONCE` rules override recurring rules in the same bucket.
   2. Inline cluster tags override `sched_preset` profile rules of the same action type.
@@ -120,7 +120,7 @@ Format: `<action>@<when>`
     - **Scale Down (Capacity Error):** Never scales lower than requested; instead steps back up 1 tier at a time toward the starting tier (e.g., 3 tiers down → 2 tiers down → 1 tier down) to preserve partial cost savings, stopping before returning to the starting tier.
     - **Scale Down (Invalid Regional Tier):** If the target tier is not available in the region (e.g., `M100`), automatically skips down to the next valid lower tier (e.g., `M80`).
     - All fallback attempts are recorded in `executions.fallbackAttempts`.
-  - **Auto-Cleanup of Expired `ONCE` Tags:** On by default (`autoCleanupOneTimeTags: true`). Removes only expired `sched_*` one-time rule tags, and only while the cluster is `IDLE` and the run is not a dry run. Set it to `false` when Terraform or another IaC tool owns cluster tags, or the next apply will put the removed tags back.
+  - **Auto-Cleanup of Expired `ONCE` Tags:** On by default (`autoCleanupOneTimeTags: true`). Removes only expired `sched_*` one-time rule tags that have aged past `catchUpWindowMinutes`, and only while the cluster is `IDLE` and the run is not a dry run. Set it to `false` when Terraform or another IaC tool owns cluster tags, or the next apply will put the removed tags back.
   - **Multi-Channel Notifications & Daily 9 AM 24h Digest:** Supports Slack, Google Chat (Google Space), Microsoft Teams, Discord, and generic HTTPS webhooks (`WEBHOOK_URL` secret + `SCHEDULER_CONFIG.webhookChannel`). Sends a daily digest at `dailyDigestHour` (default `9:00`) in `SCHEDULER_CONFIG.defaultTimezone` listing all scheduled events for the next 24 hours (idempotent via daily lock). Installer prompts for default timezone and notification channel (with Skip option).
   - **Fault Isolation:** Errors on one cluster are logged/audited without stopping other clusters.
 

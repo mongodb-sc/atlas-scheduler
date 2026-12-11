@@ -7,10 +7,15 @@ const { createStateStore } = require('../src/stateStore');
 function fakeService({ failDeleteMany = false, failInsertMany = false } = {}) {
   const deletes = [];
   const inserts = [];
+  const finds = [];
   const collections = {};
   function col(name) {
     if (!collections[name]) {
       collections[name] = {
+        find: function (filter, projection) {
+          finds.push({ collection: name, filter: filter, projection: projection });
+          return { toArray: async function () { return [{ _id: 'k1', lockKey: 'k1' }]; } };
+        },
         insertMany: async function (docs, options) {
           if (failInsertMany) throw new Error('E11000 duplicate key error');
           inserts.push({ collection: name, docs: docs, options: options || {} });
@@ -28,6 +33,7 @@ function fakeService({ failDeleteMany = false, failInsertMany = false } = {}) {
   return {
     deletes: deletes,
     inserts: inserts,
+    finds: finds,
     service: { db: function () { return { collection: col }; } }
   };
 }
@@ -49,6 +55,20 @@ describe('stateStore.recordLockKeys', () => {
     const f = fakeService({ failInsertMany: true });
     const store = createStateStore(f.service, 'atlas_scheduler', 90);
     await assert.doesNotReject(store.recordLockKeys(['k'], 'b'));
+  });
+
+  it('supports per-entry bucketKey objects and multi-bucket $in lock lookups', async () => {
+    const f = fakeService();
+    const store = createStateStore(f.service, 'atlas_scheduler', 90);
+    await store.recordLockKeys([
+      { lockKey: 'p1:c1:r1:2026-12-11T12:00', bucketKey: '2026-12-11T12:00' }
+    ], '2026-12-11T12:15');
+    assert.equal(f.inserts[0].docs[0]._id, 'p1:c1:r1:2026-12-11T12:00');
+    assert.equal(f.inserts[0].docs[0].bucketKey, '2026-12-11T12:00');
+
+    const keys = await store.getExistingLockKeys(['2026-12-11T12:00', '2026-12-11T12:15']);
+    assert.deepEqual(keys, ['k1']);
+    assert.deepEqual(f.finds[0].filter, { bucketKey: { $in: ['2026-12-11T12:00', '2026-12-11T12:15'] } });
   });
 });
 

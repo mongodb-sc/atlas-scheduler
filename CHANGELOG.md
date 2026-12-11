@@ -2,6 +2,14 @@
 
 All notable changes to **Atlas Scheduler** are documented in this file.
 
+## [1.0.11]
+### Added
+- Bounded catch-up window (`SCHEDULER_CONFIG.catchUpWindowMinutes`, default `60`, set `0` to disable): missed or failed actions are automatically retried on subsequent 15-minute cycles until they succeed or age past the catch-up window.
+- Per-cluster immediate lock persistence and `clusterWorker` fault isolation: locks are keyed by `scheduledBucketKey` and written immediately after each cluster succeeds, so if a cycle partially fails (e.g. 3 of 5 succeed, 2 fail or throw), only the 2 failed actions are retried next cycle and the 3 succeeded ones are never retried.
+### Changed
+- `autoCleanupOneTimeTags` now waits until expired `ONCE` tags age past `catchUpWindowMinutes` so failed one-time rules are not deleted before catch-up can retry them.
+- Across different buckets in the catch-up window, a newer scheduled rule in the same category supersedes an older missed rule.
+
 ## [1.0.10]
 ### Changed
 - Tag rule syntax flipped from `<schedule>@<action>` to `<action>@<schedule>` (e.g. `scale M20@DAILY 23.00`, `pause@ONCE 2026-12-20 09.00 Asia_Kolkata`) so rules read naturally ("do X at Y").

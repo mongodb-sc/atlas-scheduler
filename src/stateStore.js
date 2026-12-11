@@ -37,16 +37,23 @@ function createStateStore(mongodbService, dbName, retentionDays) {
         return { error: err && err.message ? err.message : String(err) };
       }
     },
-    getExistingLockKeys: async function (bucketKey) {
-      const docs = await locksCol.find({ bucketKey: bucketKey }, { lockKey: 1 }).toArray();
-      return docs.map(function (d) { return d.lockKey; });
+    getExistingLockKeys: async function (bucketKeys) {
+      const filter = Array.isArray(bucketKeys)
+        ? { bucketKey: { $in: bucketKeys } }
+        : { bucketKey: bucketKeys };
+      if (Array.isArray(bucketKeys) && bucketKeys.length === 0) return [];
+      const docs = await locksCol.find(filter, { lockKey: 1, _id: 1 }).toArray();
+      return docs.map(function (d) { return d.lockKey || d._id; });
     },
-    recordLockKeys: async function (keys, bucketKey) {
-      if (!keys || keys.length === 0) return;
+    recordLockKeys: async function (entries, fallbackBucketKey) {
+      if (!entries || entries.length === 0) return;
       const now = new Date();
       // _id = lockKey: MongoDB's built-in _id index makes concurrent runs fail on the same key.
-      const docs = keys.map(function (k) {
-        return { _id: k, lockKey: k, bucketKey: bucketKey, createdAt: now };
+      const docs = entries.map(function (entry) {
+        const isObj = entry && typeof entry === 'object';
+        const k = isObj ? entry.lockKey : entry;
+        const bk = (isObj && entry.bucketKey) ? entry.bucketKey : fallbackBucketKey;
+        return { _id: k, lockKey: k, bucketKey: bk, createdAt: now };
       });
       try {
         await locksCol.insertMany(docs, { ordered: false });

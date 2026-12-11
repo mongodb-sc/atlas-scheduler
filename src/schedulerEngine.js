@@ -5,6 +5,8 @@ const { formatLocalTimestamp, localToUtcDate, utcToLocalParts } = require('./tim
 const { parseClusterTags } = require('./tagParser');
 const {
   getEvaluationWindow,
+  getCatchUpWindow,
+  getCatchUpBucketKeys,
   evaluateRulesForWindow,
   resolveConflicts,
   generateUpcomingEvents
@@ -268,10 +270,11 @@ async function evaluateAndApplyClusterRules(ctx) {
   for (let _once = 0; _once < 1; _once++) {
 
       const effectiveDryRun = parsed.dryRun !== null ? parsed.dryRun : Boolean(config.dryRun);
+      const scanWin = getCatchUpWindow(win, config.catchUpWindowMinutes);
 
-      // Auto-cleanup of expired ONCE tags (when enabled, cluster is IDLE, and not dry-run)
+      // Auto-cleanup of expired ONCE tags (only after they age past the catch-up window)
       if (config.autoCleanupOneTimeTags && !effectiveDryRun && (!cluster.stateName || cluster.stateName === 'IDLE')) {
-        const expiredKeys = findExpiredOnceTagKeys(parsed, win.windowStart);
+        const expiredKeys = findExpiredOnceTagKeys(parsed, scanWin.windowStart);
         if (expiredKeys.length > 0) {
           const remainingTags = (cluster.tags || []).filter(function (t) {
             return expiredKeys.indexOf(String(t.key || '').trim()) === -1;
@@ -285,7 +288,7 @@ async function evaluateAndApplyClusterRules(ctx) {
         }
       }
 
-      const matched = evaluateRulesForWindow(parsed.rules, win, parsed.timezone);
+      const matched = evaluateRulesForWindow(parsed.rules, scanWin, parsed.timezone);
       if (matched.length === 0) continue;
 
       const snoozeUntilDate = resolveSnoozeUntilDate(parsed);
@@ -294,9 +297,11 @@ async function evaluateAndApplyClusterRules(ctx) {
 
       for (let r = 0; r < resolved.length; r++) {
         const rule = resolved[r];
-        const lockKey = proj.id + ':' + cluster.name + ':' + rule.name + ':' + win.bucketKey;
+        const ruleBucketKey = rule.scheduledBucketKey || win.bucketKey;
+        const isCatchUp = ruleBucketKey !== win.bucketKey;
+        const lockKey = proj.id + ':' + cluster.name + ':' + rule.name + ':' + ruleBucketKey;
         if (lockSet[lockKey]) {
-          skippedCount += 1;
+          if (!isCatchUp) skippedCount += 1;
           continue;
         }
 
@@ -304,6 +309,8 @@ async function evaluateAndApplyClusterRules(ctx) {
           runId: runId,
           timestamp: new Date(),
           bucketKey: win.bucketKey,
+          scheduledBucketKey: ruleBucketKey,
+          isCatchUp: isCatchUp,
           projectId: proj.id,
           projectName: proj.name,
           clusterName: cluster.name,
@@ -404,7 +411,7 @@ async function evaluateAndApplyClusterRules(ctx) {
                 if (fallbackAttempts.length > 0) execRecord.fallbackAttempts = fallbackAttempts;
                 execRecord.status = 'applied';
                 actionsApplied += 1;
-                newLockKeys.push(lockKey);
+                newLockKeys.push({ lockKey: lockKey, bucketKey: ruleBucketKey });
                 lockSet[lockKey] = true;
                 break;
               } catch (err) {
@@ -474,7 +481,7 @@ async function evaluateAndApplyClusterRules(ctx) {
               if (fallbackAttempts.length > 0) execRecord.fallbackAttempts = fallbackAttempts;
               execRecord.status = 'applied';
               actionsApplied += 1;
-              newLockKeys.push(lockKey);
+              newLockKeys.push({ lockKey: lockKey, bucketKey: ruleBucketKey });
               lockSet[lockKey] = true;
               break;
             } catch (err) {
@@ -534,7 +541,8 @@ async function runScheduler(opts) {
   const win = getEvaluationWindow(now, config.windowMinutes);
   const deadlineMs = startedAt.getTime() + (config.maxRuntimeSeconds || 240) * 1000;
 
-  const existingLocks = stateStore ? await stateStore.getExistingLockKeys(win.bucketKey) : [];
+  const catchUpBuckets = getCatchUpBucketKeys(win, config.catchUpWindowMinutes);
+  const existingLocks = stateStore ? await stateStore.getExistingLockKeys(catchUpBuckets) : [];
   const lockSet = {};
   for (let i = 0; i < existingLocks.length; i++) lockSet[existingLocks[i]] = true;
 
@@ -576,24 +584,37 @@ async function runScheduler(opts) {
       clustersScanned += 1;
 
       const clusterWorker = opts.clusterWorker || evaluateAndApplyCluster;
-      const cRes = await clusterWorker({
-        api: api,
-        config: config,
-        presets: presets,
-        proj: proj,
-        cluster: cluster,
-        win: win,
-        now: now,
-        runId: runId,
-        lockSet: lockSet,
-        shouldCollectDigest: shouldCollectDigest,
-        digestTarget: digestTarget
-      });
+      let cRes = null;
+      try {
+        cRes = await clusterWorker({
+          api: api,
+          config: config,
+          presets: presets,
+          proj: proj,
+          cluster: cluster,
+          win: win,
+          now: now,
+          runId: runId,
+          lockSet: lockSet,
+          shouldCollectDigest: shouldCollectDigest,
+          digestTarget: digestTarget
+        });
+      } catch (workerErr) {
+        errorCount += 1;
+        warnings.push(proj.name + '/' + cluster.name + ': cluster evaluation failed: ' + (workerErr && workerErr.message ? workerErr.message : String(workerErr)));
+        continue;
+      }
       if (cRes) {
         for (let i = 0; i < (cRes.executions || []).length; i++) executions.push(cRes.executions[i]);
-        for (let i = 0; i < (cRes.newLockKeys || []).length; i++) {
-          newLockKeys.push(cRes.newLockKeys[i]);
-          lockSet[cRes.newLockKeys[i]] = true;
+        const clusterLockEntries = cRes.newLockKeys || [];
+        for (let i = 0; i < clusterLockEntries.length; i++) {
+          const entry = clusterLockEntries[i];
+          const k = entry && typeof entry === 'object' ? entry.lockKey : entry;
+          lockSet[k] = true;
+        }
+        // Persist locks immediately per cluster so a later failure/timeout never causes succeeded changes to retry
+        if (stateStore && clusterLockEntries.length > 0) {
+          await stateStore.recordLockKeys(clusterLockEntries, win.bucketKey);
         }
         for (let i = 0; i < (cRes.warnings || []).length; i++) warnings.push(cRes.warnings[i]);
         for (let i = 0; i < (cRes.digestEvents || []).length; i++) digestEvents.push(cRes.digestEvents[i]);

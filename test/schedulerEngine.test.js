@@ -17,11 +17,19 @@ function createMockStateStore() {
     runs: runs,
     executions: executions,
     locks: locks,
-    getExistingLockKeys: async function (bucketKey) {
-      return Object.keys(locks).filter(function (k) { return locks[k] === bucketKey; });
+    getExistingLockKeys: async function (bucketKeys) {
+      const set = Array.isArray(bucketKeys) ? bucketKeys : [bucketKeys];
+      return Object.keys(locks).filter(function (k) { return set.indexOf(locks[k]) !== -1; });
     },
-    recordLockKeys: async function (keys, bucketKey) {
-      for (let i = 0; i < keys.length; i++) locks[keys[i]] = bucketKey;
+    recordLockKeys: async function (entries, fallbackBucketKey) {
+      for (let i = 0; i < entries.length; i++) {
+        const e = entries[i];
+        if (e && typeof e === 'object') {
+          locks[e.lockKey] = e.bucketKey || fallbackBucketKey;
+        } else {
+          locks[e] = fallbackBucketKey;
+        }
+      }
     },
     insertRun: async function (doc) { runs.push(doc); },
     insertExecutions: async function (docs) {
@@ -580,5 +588,190 @@ describe('schedulerEngine', () => {
     assert.deepEqual(notifyCalls, ['run_summary']);
     assert.equal(res.actionsApplied, 1);
     assert.equal(res.errorCount, 0);
+  });
+
+  it('catch-up: when 3 of 5 clusters succeed and 2 fail, next cycle retries ONLY the 2 failed clusters', async () => {
+    const mkCluster = (name) => ({
+      name,
+      stateName: 'IDLE',
+      paused: false,
+      diskSizeGB: 40,
+      tags: [
+        { key: 'sched_tz', value: 'UTC' },
+        { key: 'sched_up', value: 'scale M20@DAILY 08.00' }
+      ],
+      replicationSpecs: [{
+        zoneName: 'Zone 1',
+        regionConfigs: [{
+          providerName: 'AWS',
+          regionName: 'US_EAST_1',
+          priority: 7,
+          electableSpecs: { instanceSize: 'M10', nodeCount: 3 }
+        }]
+      }]
+    });
+
+    const clusters = ['c1', 'c2', 'c3', 'c4', 'c5'].map(mkCluster);
+    const failOnce = { c4: true };
+    const patchCounts = { c1: 0, c2: 0, c3: 0, c4: 0, c5: 0 };
+
+    const api = {
+      listProjects: async () => [{ id: 'p1', name: 'Prod' }],
+      listClusters: async () => clusters,
+      patchCluster: async (pid, name) => {
+        patchCounts[name] += 1;
+        if (failOnce[name]) {
+          failOnce[name] = false;
+          throw new Error('HTTP 503 transient failure on ' + name);
+        }
+        return { name };
+      }
+    };
+
+    const stateStore = createMockStateStore();
+    const config = { dryRun: false, windowMinutes: 15, catchUpWindowMinutes: 60, maxInstanceSize: 'M80' };
+
+    // Cycle 1 (08:05 UTC): c1, c2, c3 succeed; c4 fails via API error; c5 throws an unhandled worker error
+    let throwOnC5 = true;
+    const res1 = await runScheduler({
+      api,
+      stateStore,
+      config,
+      presets: {},
+      now: new Date('2026-12-11T08:05:00Z'),
+      clusterWorker: async (args) => {
+        if (args.cluster.name === 'c5' && throwOnC5) {
+          throwOnC5 = false;
+          throw new Error('Unhandled worker crash on c5');
+        }
+        return evaluateAndApplyCluster(args);
+      }
+    });
+
+    assert.equal(res1.actionsApplied, 3);
+    assert.equal(res1.errorCount, 2);
+    assert.deepEqual(patchCounts, { c1: 1, c2: 1, c3: 1, c4: 1, c5: 0 });
+
+    // Cycle 2 (08:20 UTC, next 15-min bucket): ONLY c4 and c5 are retried; c1, c2, c3 are NEVER retried
+    const res2 = await runScheduler({
+      api,
+      stateStore,
+      config,
+      presets: {},
+      now: new Date('2026-12-11T08:20:00Z')
+    });
+
+    assert.equal(res2.actionsApplied, 2);
+    assert.equal(res2.errorCount, 0);
+    assert.equal(res2.skippedCount, 0, 'already-applied prior-bucket locks should not inflate skippedCount');
+    assert.deepEqual(patchCounts, { c1: 1, c2: 1, c3: 1, c4: 2, c5: 1 });
+
+    // Cycle 3 (08:35 UTC): all 5 locked — nothing applied or retried
+    const res3 = await runScheduler({
+      api,
+      stateStore,
+      config,
+      presets: {},
+      now: new Date('2026-12-11T08:35:00Z')
+    });
+
+    assert.equal(res3.actionsApplied, 0);
+    assert.equal(res3.errorCount, 0);
+    assert.deepEqual(patchCounts, { c1: 1, c2: 1, c3: 1, c4: 2, c5: 1 });
+  });
+
+  it('catch-up: respects catchUpWindowMinutes expiry and newer rule supersedes older missed rule', async () => {
+    const cluster = {
+      name: 'c1',
+      stateName: 'IDLE',
+      paused: false,
+      diskSizeGB: 40,
+      tags: [
+        { key: 'sched_tz', value: 'UTC' },
+        { key: 'sched_early', value: 'scale M20@ONCE 2026-12-11 08.00' },
+        { key: 'sched_later', value: 'scale M30@ONCE 2026-12-11 08.30' }
+      ],
+      replicationSpecs: [{
+        zoneName: 'Zone 1',
+        regionConfigs: [{
+          providerName: 'AWS',
+          regionName: 'US_EAST_1',
+          priority: 7,
+          electableSpecs: { instanceSize: 'M10', nodeCount: 3 }
+        }]
+      }]
+    };
+    const api = createMockApi([{ id: 'p1', name: 'Prod' }], { p1: [cluster] });
+    const stateStore = createMockStateStore();
+
+    // At 08:35 UTC with 60m catch-up, both 08:00 and 08:30 are in window — 08:30 (M30) must win
+    const res = await runScheduler({
+      api,
+      stateStore,
+      config: { dryRun: false, windowMinutes: 15, catchUpWindowMinutes: 60, maxInstanceSize: 'M80' },
+      presets: {},
+      now: new Date('2026-12-11T08:35:00Z')
+    });
+    assert.equal(res.actionsApplied, 1);
+    assert.equal(api.patches[0].payload.replicationSpecs[0].regionConfigs[0].electableSpecs.instanceSize, 'M30');
+
+    // Beyond catchUpWindowMinutes (e.g. 10:05 UTC, 95 min after 08:30), a missed rule is NOT retried
+    const api2 = createMockApi([{ id: 'p1', name: 'Prod' }], { p1: [cluster] });
+    const resExpired = await runScheduler({
+      api: api2,
+      stateStore: createMockStateStore(),
+      config: { dryRun: false, windowMinutes: 15, catchUpWindowMinutes: 60, autoCleanupOneTimeTags: false, maxInstanceSize: 'M80' },
+      presets: {},
+      now: new Date('2026-12-11T10:05:00Z')
+    });
+    assert.equal(resExpired.actionsApplied, 0);
+  });
+
+  it('catch-up: autoCleanupOneTimeTags keeps failed ONCE tags until they age past catchUpWindowMinutes', async () => {
+    const mkCluster = () => ({
+      name: 'c1',
+      stateName: 'IDLE',
+      paused: false,
+      diskSizeGB: 40,
+      tags: [
+        { key: 'sched_tz', value: 'UTC' },
+        { key: 'sched_once', value: 'scale M20@ONCE 2026-12-11 08.00' },
+        { key: 'owner', value: 'team-a' }
+      ],
+      replicationSpecs: [{
+        zoneName: 'Zone 1',
+        regionConfigs: [{
+          providerName: 'AWS',
+          regionName: 'US_EAST_1',
+          priority: 7,
+          electableSpecs: { instanceSize: 'M10', nodeCount: 3 }
+        }]
+      }]
+    });
+
+    // At 08:35 UTC (35m after 08:00, inside 60m catch-up), tag must NOT be cleaned up
+    const api1 = createMockApi([{ id: 'p1', name: 'Prod' }], { p1: [mkCluster()] });
+    await runScheduler({
+      api: api1,
+      stateStore: createMockStateStore(),
+      config: { dryRun: false, windowMinutes: 15, catchUpWindowMinutes: 60, autoCleanupOneTimeTags: true, maxInstanceSize: 'M80' },
+      presets: {},
+      now: new Date('2026-12-11T08:35:00Z')
+    });
+    assert.equal(api1.patches.filter((p) => p.payload.tags).length, 0, 'ONCE tag inside catch-up window must not be deleted');
+
+    // At 09:20 UTC (80m after 08:00, past 60m catch-up), expired ONCE tag IS cleaned up
+    const api2 = createMockApi([{ id: 'p1', name: 'Prod' }], { p1: [mkCluster()] });
+    await runScheduler({
+      api: api2,
+      stateStore: createMockStateStore(),
+      config: { dryRun: false, windowMinutes: 15, catchUpWindowMinutes: 60, autoCleanupOneTimeTags: true, maxInstanceSize: 'M80' },
+      presets: {},
+      now: new Date('2026-12-11T09:20:00Z')
+    });
+    const tagPatches = api2.patches.filter((p) => p.payload.tags);
+    assert.equal(tagPatches.length, 1);
+    assert.ok(!tagPatches[0].payload.tags.some((t) => t.key === 'sched_once'));
+    assert.ok(tagPatches[0].payload.tags.some((t) => t.key === 'owner'));
   });
 });

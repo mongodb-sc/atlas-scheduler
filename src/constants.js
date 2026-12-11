@@ -3,6 +3,7 @@
 const DEFAULT_CONFIG = {
   dryRun: true,
   windowMinutes: 15,
+  catchUpWindowMinutes: 60,
   atlasApiVersion: '2025-03-12',
   authMode: 'auto', // 'auto' | 'oauth' | 'digest'
   includedProjectIds: [],

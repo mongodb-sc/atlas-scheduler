@@ -27,6 +27,32 @@ function getEvaluationWindow(nowDate, windowMinutes) {
   };
 }
 
+function getCatchUpWindow(win, catchUpWindowMinutes) {
+  const cm = Math.max(0, Number(catchUpWindowMinutes) || 0);
+  if (cm === 0) return win;
+  const wm = win.windowMinutes || 15;
+  const stepMs = wm * 60000;
+  const alignedLookbackMs = Math.ceil((cm * 60000) / stepMs) * stepMs;
+  const scanStart = new Date(win.windowStart.getTime() - alignedLookbackMs);
+  return {
+    windowStart: scanStart,
+    windowEnd: win.windowEnd,
+    windowMinutes: wm,
+    bucketKey: win.bucketKey
+  };
+}
+
+function getCatchUpBucketKeys(win, catchUpWindowMinutes) {
+  const scan = getCatchUpWindow(win, catchUpWindowMinutes);
+  const wm = scan.windowMinutes || 15;
+  const stepMs = wm * 60000;
+  const keys = [];
+  for (let ms = scan.windowStart.getTime(); ms < scan.windowEnd.getTime(); ms += stepMs) {
+    keys.push(getEvaluationWindow(new Date(ms), wm).bucketKey);
+  }
+  return keys;
+}
+
 function ruleMatchesWindow(rule, windowObj, defaultTz) {
   const sched = rule.schedule;
   const tz = sched.timezone || defaultTz || 'UTC';
@@ -48,17 +74,21 @@ function ruleMatchesWindow(rule, windowObj, defaultTz) {
     return tMs >= startMs && tMs < endMs ? targetUtc : null;
   }
 
-  // Check candidate date(s) around windowStart (handles local day boundary crossings)
-  const localStart = utcToLocalParts(windowObj.windowStart, tz);
+  // Check candidate date(s) spanning [windowStart, windowEnd) (supports multi-hour/day catch-up windows)
+  const candidateDays = [];
+  const seenDays = {};
+  const dayStepMs = 12 * 3600000;
+  for (let ms = startMs; ms < endMs; ms += dayStepMs) {
+    const lp = utcToLocalParts(new Date(ms), tz);
+    const dk = lp.year + '-' + lp.month + '-' + lp.day;
+    if (!seenDays[dk]) {
+      seenDays[dk] = true;
+      candidateDays.push({ year: lp.year, month: lp.month, day: lp.day, dayOfWeek: lp.dayOfWeek });
+    }
+  }
   const localEnd = utcToLocalParts(new Date(endMs - 1000), tz);
-  const candidateDays = [
-    { year: localStart.year, month: localStart.month, day: localStart.day, dayOfWeek: localStart.dayOfWeek }
-  ];
-  if (
-    localEnd.year !== localStart.year ||
-    localEnd.month !== localStart.month ||
-    localEnd.day !== localStart.day
-  ) {
+  const endDk = localEnd.year + '-' + localEnd.month + '-' + localEnd.day;
+  if (!seenDays[endDk]) {
     candidateDays.push({
       year: localEnd.year,
       month: localEnd.month,
@@ -67,6 +97,8 @@ function ruleMatchesWindow(rule, windowObj, defaultTz) {
     });
   }
 
+  // Return the most recent fire time inside [startMs, endMs)
+  let latestMatch = null;
   for (let i = 0; i < candidateDays.length; i++) {
     const cd = candidateDays[i];
     if (sched.type === 'DOW' && sched.daysOfWeek.indexOf(cd.dayOfWeek) === -1) {
@@ -87,19 +119,26 @@ function ruleMatchesWindow(rule, windowObj, defaultTz) {
     );
     const tMs = targetUtc.getTime();
     if (tMs >= startMs && tMs < endMs) {
-      return targetUtc;
+      if (!latestMatch || tMs > latestMatch.getTime()) {
+        latestMatch = targetUtc;
+      }
     }
   }
-  return null;
+  return latestMatch;
 }
 
 function evaluateRulesForWindow(rules, windowObj, defaultTz) {
   const matched = [];
+  const wm = (windowObj && windowObj.windowMinutes) || 15;
   for (let i = 0; i < rules.length; i++) {
     const r = rules[i];
     const fireUtc = ruleMatchesWindow(r, windowObj, defaultTz);
     if (fireUtc) {
-      matched.push(Object.assign({}, r, { scheduledAtUtc: fireUtc }));
+      const scheduledBucketKey = getEvaluationWindow(fireUtc, wm).bucketKey;
+      matched.push(Object.assign({}, r, {
+        scheduledAtUtc: fireUtc,
+        scheduledBucketKey: scheduledBucketKey
+      }));
     }
   }
   return matched;
@@ -118,6 +157,17 @@ function rulePriority(rule) {
   return score;
 }
 
+function shouldReplaceRule(candidate, existing) {
+  const candMs = candidate.scheduledAtUtc ? candidate.scheduledAtUtc.getTime() : 0;
+  const existMs = existing.scheduledAtUtc ? existing.scheduledAtUtc.getTime() : 0;
+  // Across different buckets, the newer scheduled rule represents the fresher desired state.
+  if (candidate.scheduledBucketKey && existing.scheduledBucketKey &&
+      candidate.scheduledBucketKey !== existing.scheduledBucketKey) {
+    return candMs > existMs;
+  }
+  return rulePriority(candidate) >= rulePriority(existing);
+}
+
 function resolveConflicts(matchedRules) {
   if (!matchedRules || matchedRules.length <= 1) return matchedRules || [];
   const byCategory = {};
@@ -126,7 +176,7 @@ function resolveConflicts(matchedRules) {
     const cat = getActionCategory(r.action);
     if (!byCategory[cat]) {
       byCategory[cat] = r;
-    } else if (rulePriority(r) >= rulePriority(byCategory[cat])) {
+    } else if (shouldReplaceRule(r, byCategory[cat])) {
       byCategory[cat] = r;
     }
   }
@@ -226,6 +276,8 @@ function generateUpcomingEvents(rules, fromDate, days, defaultTz) {
 
 module.exports = {
   getEvaluationWindow,
+  getCatchUpWindow,
+  getCatchUpBucketKeys,
   evaluateRulesForWindow,
   resolveConflicts,
   generateUpcomingEvents
