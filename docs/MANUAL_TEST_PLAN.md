@@ -13,7 +13,7 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 41 |
-| Passed | 5 |
+| Passed | 4 |
 | Failed | 0 |
 | In progress | 0 |
 | Blocked / N/A | 0 |
@@ -28,7 +28,7 @@ This is the living end-to-end manual test plan for validating **every feature** 
 
 | ID | Priority | Phase | Test Case | Status | Evidence / Notes |
 |---|---|---|---|---|---|
-| `T01` | P0 | 0 — Clean Slate | Remove previous `atlas-scheduler` project, M0, and old runtime Service Accounts / keys | In progress | Restart from scratch (approved). `scheduler-state` M0 deleting, old runtime SA deleted. `atlas-scheduler` project deletion pending the M0 finishing |
+| `T01` | P0 | 0 — Clean Slate | Remove previous `atlas-scheduler` project, M0, and old runtime Service Accounts / keys | Pass | Deleted M0 `scheduler-state`, old `atlas-scheduler-runtime` SA, and `atlas-scheduler` project (HTTP 202). Project no longer listed |
 | `T02` | P0 | 0 — Clean Slate | Create IP-restricted Org Owner key + `scheduler-e2e-test` project with M10 `test-m10` | Pass | Project `scheduler-e2e-test` (`6b1bdad228fdc80003e44e1f`), `test-m10` M10 AWS `AP_SOUTH_1` reached `IDLE`. Org `apiAccessListRequired` on. Key `ajay-local-api-key` (IP-restricted) |
 | `T03` | P0 | 0 — Clean Slate | Local pre-flight: `npm test` (all pass) & `npm run build` (all 5 bundles < 100k chars) | Pass | Re-run on pushed `3b012ac`: 100/100 unit tests, all 5 bundles built (max 91,129 chars) |
 | `T04` | P0 | 1 — Install | Run `npm run install:atlas` (M0-filtered region, OAuth2 `[1]`, timezone, webhook, outbound IPs) | Re-run pending | Earlier run passed on pre-fix installer. Re-running from scratch to test masked prompts, the region fix, and the rotated Google Chat URL |
@@ -339,6 +339,7 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-11 17:30 | `T01` | Pass | `atlas-scheduler` project deleted (approved). Org projects now: DemoEnv, Paytm Demo, Prithvi Demo, Temp, Test, scheduler-e2e-test, temp1 |
 | 2026-12-11 17:25 | `T01`, `T03` | Restart | Pushed `3b012ac` to `origin/main`. T03 re-passed (100/100). Deleted M0 `scheduler-state` (DELETING) and old runtime SA (approved) |
 | 2026-12-11 17:10 | `T04`, `T05`, `T06` | Pass / Partial Pass | Installer run by user. Verified state project, M0 IDLE, runtime SA scope. Installer fixes: masked secret prompts, `SCHEDULER_REGION` now applied or rejected. Google Chat webhook URL was printed in the terminal transcript, so it must be rotated (T41) |
 | 2026-12-11 16:58 | `T02` | Pass | `test-m10` reached `IDLE` (M10, AWS `AP_SOUTH_1`, MongoDB 9.0.9) |
