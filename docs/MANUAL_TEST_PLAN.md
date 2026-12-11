@@ -13,13 +13,13 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 43 |
-| Passed | 22 |
-| Partial Pass | 5 (`T10`, `T14`, `T30`, `T31`, `T34`) |
+| Passed | 23 |
+| Partial Pass | 6 (`T10`, `T14`, `T20`, `T30`, `T31`, `T34`) |
 | Failed | 0 |
-| In progress | 1 (`T19`) |
+| In progress | 0 |
 | Blocked / N/A | 0 |
-| Not started | 15 |
-| **Coverage** | **22 / 43 passed (51%), 5 partial (63% exercised)** |
+| Not started | 14 |
+| **Coverage** | **23 / 43 passed (53%), 6 partial (67% exercised)** |
 
 ---
 
@@ -47,8 +47,8 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T16` | P2 | 3 — Grammar | `sched_snooze_until` temporarily pauses scheduled mutations on a cluster | Pass | 1.0.10 | `sched_snooze_until = 2026-12-13 00.00` | `sched_snooze_until = 2026-12-13 00.00` (Asia_Kolkata) on `test-m10`: `previewUpcomingEvents({ days: 2 })` flagged both Dec 11 and Dec 12 23:00 IST events with `"Cluster snoozed until 2026-12-12T18:30:00.000Z"`. Tag removed |
 | `T17` | P2 | 3 — Grammar | Org-wide `blackoutWindows` in `SCHEDULER_CONFIG` suppresses mutations during window | Pass | 1.0.13 | `sched_t17_blackout = scale M20@ONCE 2026-12-11 20.20`; `SCHEDULER_CONFIG.blackoutWindows = [{ start: 2026-12-11T14:40:00Z, end: 2026-12-11T15:00:00Z, reason: "T17 blackout test" }]` | Run `run_1797000300019_4069` (2026-12-11 20:15 IST, deployment `6b1c0a94c794064ae653bd84`): `t17_blackout` on `test-m10` recorded `status: skipped`, `errorMessage: "Active blackout window: T17 blackout test"`, `actionsApplied: 0`. Blackout window and tag then removed (deployment `6b1c0cb3b83439a02c7de8f4`) |
 | `T18` | P1 | 4 — Scaling | Live explicit scale up (`M10` → `M20`) & idempotency lock (2nd run in same bucket = 0 actions) | Pass | 1.0.13 | `sched_p1_scale_up = scale M20@ONCE 2026-12-11 20.50` | Run `run_1797002100006_1667` (2026-12-11 20:45 IST, `dryRun: false`): `p1_scale_up` `applied`, action `Scale cluster to M20`, `test-m10` M10 → M20. Next scheduled run `run_1797003000580_93` (21:00 IST, still inside the catch-up window): `actionsApplied: 0`, no execution recorded for the rule, lock `6b1bdad228fdc80003e44e1f:test-m10:p1_scale_up:2026-12-11T15:15` present. Note: the 15-minute trigger can't run twice in one bucket, so the second check was the next catch-up run, not a same-bucket rerun |
-| `T19` | P1 | 4 — Scaling | Live relative scale (`scale +1` / `scale -1` / `scale down 1`) & scale back to `M10` | In progress | 1.0.13 | `sched_p1_rel_down = scale down 1@ONCE 2026-12-11 21.35` | Tag set at 21:02 IST for the 21:30 run. Pending |
-| `T20` | P1 | 4 — Scaling | Per-cluster bounds (`sched_min_tier`, `sched_max_tier`) & no-op detection (already at tier) | Not started | — | — | — |
+| `T19` | P1 | 4 — Scaling | Live relative scale (`scale +1` / `scale -1` / `scale down 1`) & scale back to `M10` | Pass | 1.0.13 | `sched_p1_rel_down = scale down 1@ONCE 2026-12-11 21.35` | Run `run_1797004800560_1061` (2026-12-11 21:30 IST): `p1_rel_down` `applied`, action `Scale cluster to M10`. `test-m10` M20 → M10, IDLE |
+| `T20` | P1 | 4 — Scaling | Per-cluster scale bounds (`sched_min_tier`, `sched_max_tier`) & no-op detection (already at tier) | Partial Pass | 1.0.13 | `sched_min_tier = M10`; `sched_max_tier = M20`; `sched_t20_clamp = scale M30@ONCE 2026-12-11 22.05`; `sched_t20_noop_at_m20 = scale M20@ONCE 2026-12-11 22.50` | Max bound: run `run_1797006600004_5497` (22:00 IST) `t20_clamp` `skipped`, `Blocked by security policy: Target instanceSize "M30" exceeds max bound "M20"`, no PATCH. No-op: run `run_1797009300012_4356` (22:45 IST) `t20_noop_at_m20` `skipped`, `No-op: cluster already in desired state`, cluster IDLE at M20. Min bound not exercised. An earlier no-op rule (`scale M20` at 22:20 IST, `t20_noop`) ran while the cluster was at M10, so it applied M10 → M20 and is not a valid no-op result |
 | `T21` | P2 | 4 — Scaling | Compute auto-scaling (`autoscale M10-M30`, `autoscale off`), `disk`, `nodes`, `region` filter | Not started | — | — | — |
 | `T22` | P3 | 4 — Scaling | Analytics-only tier scaling (`scale analytics M20` / `scale analytics +1` or 0-node skip) | Not started | — | — | — |
 | `T23` | P3 | 4 — Scaling | Dedicated Atlas Search node scaling (`scale search +1` / `scale search_nodes`) | Not started | — | — | — |
@@ -355,6 +355,8 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-11 22:45 | `T20` | Partial Pass | Max bound enforced (`t20_clamp` blocked, 22:00 IST run, no PATCH). No-op confirmed (`t20_noop_at_m20`, 22:45 IST run, skipped, IDLE M20). The 22:20 IST run of `t20_noop` (`scale M20`) ran against an M10 cluster and applied M10 → M20; it was not a valid no-op result. Min bound not exercised |
+| 2026-12-11 21:41 | `T19` | Pass | 21:30 IST run `run_1797004800560_1061` scaled `test-m10` M20 → M10 (`scale down 1`), IDLE |
 | 2026-12-11 21:02 | `T18`, `T19` | Pass / In progress | Phase 4 live: `dryRun: false` deployed (`6b1c0e79b83439a02c7df6bb`, 20:23 IST). Removed `sched_test_daily = scale M20@DAILY 23.00` from `test-m10` before going live so it would not scale at 23:00. 20:45 run applied `p1_scale_up` (M10 → M20). 21:00 run applied nothing (lock). `T19` tag set for the 21:30 run |
 | 2026-12-11 20:19 | `T43` | Pass | User confirmed the 19:45 IST Google Chat message text. Expiry, days remaining, and re-run instruction match the code. The >30-day case is unit-tested only |
 | 2026-12-11 20:15 | `T17` | Pass | Blackout window set in `SCHEDULER_CONFIG` (deployment `6b1c0a94c794064ae653bd84`) covering the 20:15 IST run, plus test tag `sched_t17_blackout = scale M20@ONCE 2026-12-11 20.20` on `test-m10`. Run `run_1797000300019_4069` recorded the rule as `skipped` with `Active blackout window: T17 blackout test` and applied 0 actions. Blackout and tag removed afterward (deployment `6b1c0cb3b83439a02c7de8f4`) |
