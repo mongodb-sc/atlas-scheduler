@@ -221,11 +221,24 @@ async function sendDailyDigestNotification(opts) {
   return { sent: true, channel: channel, eventCount: events.length };
 }
 
+const NOTIFICATION_SENDERS = {
+  run_summary: sendWebhookNotification,
+  daily_digest: sendDailyDigestNotification,
+  client_secret_expiry: sendClientSecretExpiryReminder
+};
+
+function dispatchNotification(kind, payload) {
+  const sender = NOTIFICATION_SENDERS[kind || 'run_summary'];
+  if (!sender) return Promise.resolve({ sent: false, reason: 'unknown notification type: ' + kind });
+  return sender(payload);
+}
+
 module.exports = {
   sendWebhookNotification,
   sendDailyDigestNotification,
   sendClientSecretExpiryReminder,
   buildClientSecretExpiryReminder,
+  dispatchNotification,
   detectWebhookChannel,
   buildHighlights
 };

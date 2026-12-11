@@ -2,6 +2,10 @@
 
 All notable changes to **Atlas Scheduler** are documented in this file.
 
+## [1.0.13]
+### Fixed
+- The client-secret expiry reminder failed in the deployed `sendNotifications` function because its dispatcher had no route for the `client_secret_expiry` type, so it fell through to the run-summary sender and threw. Routing now lives in `dispatchNotification` in `src/notifier.js`, covered by unit tests.
+
 ## [1.0.12]
 ### Added
 - Daily reminder on the configured webhook when the runtime client secret expires within `clientSecretReminderDays` (default 30). One message per local day. It tells the operator to re-run `npm run install:atlas` before scheduled scaling stops.

@@ -197,9 +197,7 @@ exports = async function(args) {
   var payload = Object.assign({}, (args && args.payload) || {}, { webhookUrl: webhookUrl, http: context.http });
   safeLog("sendNotifications", "start", { type: kind, configured: Boolean(webhookUrl) });
   try {
-    var res = kind === "daily_digest"
-      ? await notifier.sendDailyDigestNotification(payload)
-      : await notifier.sendWebhookNotification(payload);
+    var res = await notifier.dispatchNotification(kind, payload);
     safeLog("sendNotifications", "done", { type: kind, sent: Boolean(res && res.sent), channel: res && res.channel });
     return res;
   } catch (err) {

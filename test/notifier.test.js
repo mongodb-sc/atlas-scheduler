@@ -6,6 +6,7 @@ const {
   sendWebhookNotification,
   sendDailyDigestNotification,
   buildClientSecretExpiryReminder,
+  dispatchNotification,
   detectWebhookChannel,
   buildHighlights
 } = require('../src/notifier');
@@ -145,5 +146,38 @@ describe('notifier', () => {
       now: '2026-12-11T13:40:00Z',
       reminderDays: 30
     }), null);
+  });
+
+  it('routes each notification type to its sender instead of the run-summary sender', async () => {
+    const posts = [];
+    const http = { post: async (req) => { posts.push(JSON.parse(req.body)); return { statusCode: 200 }; } };
+    const reminder = await dispatchNotification('client_secret_expiry', {
+      webhookUrl: 'https://chat.googleapis.com/v1/spaces/x/messages',
+      webhookMode: 'actions_and_errors',
+      webhookChannel: 'google_chat',
+      expiresAt: '2026-12-18T11:51:07Z',
+      expiresLocal: '2026-12-18T17:21:07+05:30',
+      now: '2026-12-11T13:40:00Z',
+      reminderDays: 30,
+      http
+    });
+    assert.equal(reminder.sent, true);
+    assert.equal(reminder.daysRemaining, 7);
+    assert.match(posts[0].text, /client secret expires in 7 days/);
+
+    const digest = await dispatchNotification('daily_digest', {
+      webhookUrl: 'https://chat.googleapis.com/v1/spaces/x/messages',
+      webhookChannel: 'google_chat',
+      timezone: 'Asia_Kolkata',
+      dateKey: '2026-12-11',
+      events: [],
+      http
+    });
+    assert.equal(digest.sent, true);
+    assert.match(posts[1].text, /Daily Digest/);
+
+    const unknown = await dispatchNotification('mystery', { webhookUrl: 'https://example.com', http });
+    assert.deepEqual(unknown, { sent: false, reason: 'unknown notification type: mystery' });
+    assert.equal(posts.length, 2);
   });
 });

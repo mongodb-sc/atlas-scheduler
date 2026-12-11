@@ -13,13 +13,13 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 43 |
-| Passed | 18 |
+| Passed | 19 |
 | Partial Pass | 5 (`T10`, `T14`, `T30`, `T31`, `T34`) |
-| Failed | 0 |
+| Failed | 1 (`T43`) |
 | In progress | 0 |
 | Blocked / N/A | 0 |
-| Not started | 20 |
-| **Coverage** | **18 / 43 passed (42%), 5 partial (53% exercised)** |
+| Not started | 18 |
+| **Coverage** | **19 / 43 passed (44%), 5 partial and 1 failed (58% exercised)** |
 
 ---
 
@@ -64,10 +64,10 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T33` | P1 | 7 — Security | Malformed tag fault isolation (`sched_broken = NOT_A_VALID_RULE` warns; valid rules still run) | Pass | 1.0.11 | `sched_t33_broken = NOT_A_VALID_RULE`; `sched_t33_good = scale M20@DAILY 22.00` | Preview: `sched_t33_broken` warned `missing "@" separator: NOT_A_VALID_RULE`. Valid `sched_t33_good` (22:00 IST, `scale M20`) and `sched_test_daily` still evaluated with 0 errors. Temporary tags removed |
 | `T34` | P2 | 8 — Alerts | Run summary webhook (Google Chat tested; Slack/Teams/Discord/generic untested → max `Partial Pass`) & `webhookMode` | Partial Pass | 1.0.7 | — | Google Chat run summary received: `DRY RUN \| Bucket 2026-12-11T12:00 \| Scanned 3 \| Applied 0 \| DryRun 1 \| Skipped 0 \| Errors 0` with the `[DRY_RUN]` line. Slack, Teams, Discord, and generic webhooks are untested |
 | `T35` | P2 | 8 — Alerts | Daily 9 AM 24h digest in `defaultTimezone` + daily idempotency lock (`daily_digest:YYYY-MM-DD`) | Not started | — | — | — |
-| `T36` | P1 | 8 — Alerts | 5-function modular delegation (`runScheduler` → `evaluateAndApplyCluster` + `sendNotifications`) | Not started | — | — | — |
-| `T43` | P1 | 8 — Alerts | Client-secret expiry reminder: one Google Chat message per local day while `clientSecretExpiresAt` is within 30 days | Not started | — | — | — |
-| `T37` | P1 | 9 — Upgrade | `npm run upgrade -- --dry-run` (reads bundle version, `Touches Secrets: NO`, `Touches M0 State: NO`) | Pass | 1.0.8, 1.0.9 | — | Verified on 1.0.7→1.0.8 and 1.0.8→1.0.9 dry runs: read installed bundle version, reported diff, `WEBHOOK_URL secret: already configured (preserved)`, `Touches M0 State: NO`, made zero Atlas changes |
-| `T38` | P1 | 9 — Upgrade | `npm run upgrade` (atomic draft, prompts only for missing settings, preserves config/secrets/audit) | Pass | 1.0.11 | — | Verified on 1.0.10→1.0.11 (draft `6b1bf8f5c794064ae6531cea`): updated all 5 functions atomically, added missing key `catchUpWindowMinutes: 60` non-destructively to `SCHEDULER_CONFIG`, preserved all existing config keys (`dryRun: true`, `Asia_Kolkata`, `google_chat`), secrets, trigger schedule, and M0 state |
+| `T36` | P1 | 8 — Alerts | 5-function modular delegation (`runScheduler` → `evaluateAndApplyCluster` + `sendNotifications`) | Pass | 1.0.12 | — | Atlas function logs for run `run_1796997600030_4702` (19:30 IST) show separate `runScheduler`, `evaluateAndApplyCluster` (per cluster, `Cluster0` and `test-m10`), and `sendNotifications` entries. Logs contain only IDs, counts, and versions |
+| `T43` | P1 | 8 — Alerts | Client-secret expiry reminder: one Google Chat message per local day while `clientSecretExpiresAt` is within 30 days | Fail | 1.0.12 | — | Live run `run_1796997600030_4702` (2026-12-11 19:30 IST) on 1.0.12 logged `sendNotifications` error `Cannot access member 'actionsApplied' of undefined`. Cause: the `sendNotifications` dispatcher routed only `daily_digest` and fell through to the run-summary sender for `client_secret_expiry`. No message sent and no lock written. Fixed locally (`dispatchNotification` in `src/notifier.js`, unit-tested, bundles rebuilt); redeploy and re-test pending |
+| `T37` | P1 | 9 — Upgrade | `npm run upgrade -- --dry-run` (reads bundle version, `Touches Secrets: NO`, `Touches M0 State: NO`) | Pass | 1.0.8, 1.0.9, 1.0.12 | — | Verified on 1.0.7→1.0.8, 1.0.8→1.0.9, and 1.0.11→1.0.12 dry runs: read installed bundle version, reported diff, `WEBHOOK_URL secret: already configured (preserved)`, `Touches M0 State: NO`, made zero Atlas changes |
+| `T38` | P1 | 9 — Upgrade | `npm run upgrade` (atomic draft, prompts only for missing settings, preserves config/secrets/audit) | Pass | 1.0.11, 1.0.12 | — | Verified on 1.0.10→1.0.11 (draft `6b1bf8f5c794064ae6531cea`) and 1.0.11→1.0.12 (draft `6b1c01628dfc24af6bc37e37`, 2026-12-11 ~19:28 IST): updated all 5 functions atomically, added `clientSecretExpiresAt` and `clientSecretReminderDays` non-destructively to `SCHEDULER_CONFIG`, preserved existing config keys (`dryRun: true`, `Asia_Kolkata`, `google_chat`, `catchUpWindowMinutes: 60`), secrets (`ATLAS_CLIENT_ID`, `ATLAS_CLIENT_SECRET`, `WEBHOOK_URL`), trigger schedule, and M0 state. Read-back on 1.0.12: all 5 functions match the local bundle and stamp `1.0.12`. The 1.0.12 upgrade left `dryRun: true` in place (Phase 4 not started) |
 | `T39` | P3 | 9 — Upgrade | Rollback path (Atlas Deployment History or `git checkout <prev>` + `npm run upgrade`) | Not started | — | — | — |
 | `T40` | P0 | 10 — Teardown | Terminate `test-m10` and clean up `scheduler-e2e-test` | Not started | — | — | — |
 | `T41` | P0 | 10 — Teardown | Rotate/revoke Org Owner key, exposed webhooks, temporary DB user & `~/.atlas-scheduler-state-uri` | Not started | — | — | — |
@@ -355,6 +355,8 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-11 19:30 | `T43`, `T36` | Fail / Pass | First 1.0.12 scheduled run (`run_1796997600030_4702`): the client-secret reminder failed with `Cannot access member 'actionsApplied' of undefined` because the `sendNotifications` dispatcher had no `client_secret_expiry` route. No Chat message and no lock written. The run itself completed (3 clusters scanned, 0 applied, 0 errors) and logs showed separate `runScheduler`, `evaluateAndApplyCluster`, and `sendNotifications` entries (`T36`). Fixed locally with `dispatchNotification` in `src/notifier.js` (119/119 unit tests, bundles rebuilt); redeploy and re-test pending |
+| 2026-12-11 19:28 | `T37`, `T38` | Pass / Pass | Upgrade dry run and live upgrade 1.0.11→1.0.12 (draft `6b1c01628dfc24af6bc37e37`). Read-back: all 5 functions stamp `1.0.12` and match the local bundle; `SCHEDULER_CONFIG` has `clientSecretExpiresAt` `2026-12-18T11:51:07Z` and `clientSecretReminderDays` 30; `dryRun` still `true`; secrets `ATLAS_CLIENT_ID`, `ATLAS_CLIENT_SECRET`, `WEBHOOK_URL` present; trigger `*/15` enabled |
 | 2026-12-11 19:03 | `T32` | Pass | `protectedTagMode` set to `block_all` on the Triggers app and deployed (draft). Preview with `environment: production` on `test-m10`: `sched_test_daily` scale blocked (`Cluster matches protectedTags (protectedTagMode=block_all)`). Removed `environment` tag and restored `block_pause` (deployed). Verified cluster tags are only `sched_tz` and `sched_test_daily` |
 | 2026-12-11 18:56 | `T30`, `T31`, `T32`, `T33` | Partial / Partial / Partial / Pass | Preview on `test-m10` (`dryRun` on): `terminationProtectionEnabled` patch blocked; `M200` and `disk 4096` blocked by spend caps; `pause` blocked by `protectedTags` (`block_pause`); malformed tag warned while valid rules still evaluated. Temporary tags removed (GET verified: only `sched_tz` and `sched_test_daily` remain). `runScheduler` enforcement, `block_all`, and remaining patch paths still to test |
 | 2026-12-11 18:13 | `T12` | Pass | `sched_tz` set to `America_New_York` on `test-m10`. Preview gave `timestampUtc` 2026-12-12T04:00Z and `timestampLocal` 2026-12-11T23:00:00-05:00 with `outputTimezone` America_New_York; default output in Asia_Kolkata gave 09:30 IST. Restored `Asia_Kolkata`. DST covered by unit tests only |
