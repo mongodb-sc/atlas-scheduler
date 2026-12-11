@@ -85,10 +85,12 @@ Format: `<when>@<action>`
 - **Actions (`<action>`):**
   - **Pause / Resume:** `pause`, `resume`
   - **Scale Compute / Storage / Nodes / Auto-scaling:**
-    - `scale M40`
-    - `scale M30;disk 200;iops 3000`
-    - `scale M40;nodes 5;ro 2;analytics 1`
-    - `scale M20;autoscale M10-M60` or `scale M10;autoscale off`
+    - Explicit base (electable) tier: `scale M40`, `scale tier M40`
+    - Relative base tier steps: `scale +1`, `scale +2`, `scale -1`, `scale -2`, `scale up 2`, `scale down 2` (steps within the cluster's dedicated `M10`–`M700` or `R40`–`R700` ladder, preserving `_NVME`, clamping at `M10`/`R40`, and enforcing `maxInstanceSize`)
+    - Analytics-only tier scaling (without changing the base electable tier): `scale analytics_tier M40`, `scale analytics M40`, `scale analytics_tier +1`, `scale analytics_tier -2`, `scale analytics up 2`, `scale analytics down 1` (applies only to regions with active analytics nodes `nodeCount > 0`, and enforces `maxInstanceSize`)
+    - Storage & IOPS: `scale M30;disk 200;iops 3000`
+    - Node counts: `scale M40;nodes 5;ro 2;analytics 1`
+    - Compute auto-scaling: `scale M20;autoscale M10-M60` or `scale M10;autoscale off`
     - Optional region filter: `scale M40;region US_EAST_1`
   - **Arbitrary Cluster Parameters (dot-path `PATCH`, subject to security policy):**
     - `patch backupEnabled true;pitEnabled true`
@@ -110,6 +112,11 @@ Format: `<when>@<action>`
   - **State & tier checks:** Skips with warning if `stateName !== "IDLE"` or cluster is `M0`/`M2`/`M5`/Flex.
   - **Paused cluster check:** Warns/skips scaling/patching a paused cluster; handles Atlas's 60-minute post-resume pause cooldown gracefully.
   - **ReplicationSpecs Safe Deep-Merge:** Preserves `regionConfigs`, `providerName`, `regionName`, `priority`, and `zoneName`.
+  - **Automatic Tier Fallback (Relative & Explicit Scale):**
+    - **Scale Up:** If the target tier fails due to capacity (`OUT_OF_CAPACITY`) or invalid/unavailable tier in the region, automatically retries the next higher tier on the ladder until `PATCH` succeeds, stopping if the next tier would exceed `maxInstanceSize`.
+    - **Scale Down (Capacity Error):** Never scales lower than requested; instead steps back up 1 tier at a time toward the starting tier (e.g., 3 tiers down → 2 tiers down → 1 tier down) to preserve partial cost savings, stopping before returning to the starting tier.
+    - **Scale Down (Invalid Regional Tier):** If the target tier is not available in the region (e.g., `M100`), automatically skips down to the next valid lower tier (e.g., `M80`).
+    - All fallback attempts are recorded in `executions.fallbackAttempts`.
   - **Auto-Cleanup of Expired `ONCE` Tags:** Optional (`autoCleanupOneTimeTags: false` by default to prevent Terraform/IaC drift).
   - **Fault Isolation:** Errors on one cluster are logged/audited without stopping other clusters.
 

@@ -83,9 +83,21 @@ All tags strictly use Atlas-allowed characters (`A-Z`, `a-z`, `0-9`, space, `;`,
 | Resume weekdays at 7:30 AM | `sched_morning_on` | `MON-FRI 07.30@resume` |
 | Scale up for business hours | `sched_peak_up` | `MON-FRI 08.30@scale M40;autoscale M20-M60` |
 | Scale down after hours | `sched_peak_down` | `MON-FRI 18.00@scale M10;autoscale off` |
+| Scale up by relative tier steps | `sched_step_up` | `MON-FRI 08.30@scale +2` *(or `@scale up 2`)* |
+| Scale down by relative tier steps | `sched_step_down` | `MON-FRI 18.00@scale -2` *(or `@scale down 2`)* |
+| Scale analytics tier only (absolute) | `sched_an_peak` | `MON-FRI 07.00@scale analytics_tier M40` |
+| Scale analytics tier only (relative) | `sched_an_off` | `MON-FRI 19.00@scale analytics_tier -1` *(or `analytics -1`)* |
 | One-time launch boost | `sched_launch` | `ONCE 2026-12-25 06.00 UTC@scale M60;disk 500` |
 | Enable PITR on 1st of month | `sched_pitr` | `DOM 1 02.00@patch backupEnabled true;pitEnabled true` |
 | Apply named JSON preset | `sched_custom` | `SAT 03.00@preset enable_pitr` |
+
+### Automatic Tier Fallback (Capacity & Regional Availability)
+
+For both **relative** (`+N`/`-N`, `up`/`down`) and **explicit** (`M60`, `analytics_tier M60`) scale tags:
+- **Scale Up:** If the target tier fails due to capacity (`OUT_OF_CAPACITY`) or is unavailable in the cluster's region, the scheduler automatically retries the **next higher tier** on the ladder until the `PATCH` succeeds (always respecting `SCHEDULER_CONFIG.maxInstanceSize`).
+- **Scale Down (Capacity Error):** Never scales lower than requested; instead steps **back up 1 tier at a time** toward the starting tier (e.g., `M80 → M40 → M50 → M60`) so the cluster still scales down partially for cost savings, stopping before returning to the original tier.
+- **Scale Down (Invalid Regional Tier):** If a tier does not exist in that region (e.g., `M100`), automatically skips down to the **next valid lower tier** (e.g., `M80`).
+- All fallback attempts are logged in `executions.fallbackAttempts` in the M0 audit database.
 
 ---
 
