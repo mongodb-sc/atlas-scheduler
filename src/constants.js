@@ -22,10 +22,14 @@ const DEFAULT_CONFIG = {
   blockDisablingBackups: true,
   maxInstanceSize: 'M80',
   maxDiskSizeGB: 2048,
-  autoCleanupOneTimeTags: false,
+  autoCleanupOneTimeTags: true,
   blackoutWindows: [],
+  defaultTimezone: 'UTC',
+  dailyDigestEnabled: true,
+  dailyDigestHour: 9,
   auditRetentionDays: 90,
   webhookMode: 'actions_and_errors', // 'errors_only' | 'actions_and_errors' | 'all' | 'off'
+  webhookChannel: 'auto', // 'auto' | 'slack' | 'google_chat' | 'teams' | 'discord' | 'generic'
   maxRuntimeSeconds: 240,
   stateDbName: 'atlas_scheduler',
   stateServiceName: 'mongodb-atlas'

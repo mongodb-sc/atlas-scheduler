@@ -197,7 +197,7 @@ describe('schedulerEngine', () => {
       api,
       stateStore,
       config: { dryRun: false, maxInstanceSize: 'M80' },
-      now: new Date('2026-12-11T08:05:00Z')
+      now: new Date('2026-12-11T08:02:00Z')
     });
     assert.equal(res.actionsApplied, 1);
     assert.equal(res.errorCount, 0);
@@ -231,7 +231,7 @@ describe('schedulerEngine', () => {
       api,
       stateStore,
       config: { dryRun: false, maxInstanceSize: 'M80' },
-      now: new Date('2026-12-11T08:05:00Z')
+      now: new Date('2026-12-11T08:02:00Z')
     });
     assert.equal(res.actionsApplied, 0);
     assert.equal(res.errorCount, 1);
@@ -266,7 +266,7 @@ describe('schedulerEngine', () => {
       api: capApi,
       stateStore: createMockStateStore(),
       config: { dryRun: false, maxInstanceSize: 'M200' },
-      now: new Date('2026-12-11T20:05:00Z')
+      now: new Date('2026-12-11T20:02:00Z')
     });
     assert.equal(capRes.actionsApplied, 1);
     assert.equal(capRes.errorCount, 0);
@@ -298,7 +298,7 @@ describe('schedulerEngine', () => {
       api: invApi,
       stateStore: createMockStateStore(),
       config: { dryRun: false, maxInstanceSize: 'M200' },
-      now: new Date('2026-12-11T20:05:00Z')
+      now: new Date('2026-12-11T20:02:00Z')
     });
     assert.equal(invRes.actionsApplied, 1);
     assert.equal(invRes.errorCount, 0);
@@ -332,7 +332,7 @@ describe('schedulerEngine', () => {
       api,
       stateStore,
       config: { dryRun: false, maxInstanceSize: 'M80' },
-      now: new Date('2026-12-11T08:05:00Z')
+      now: new Date('2026-12-11T08:02:00Z')
     });
     assert.equal(res.actionsApplied, 1);
     assert.equal(res.errorCount, 0);
@@ -363,7 +363,7 @@ describe('schedulerEngine', () => {
       api,
       stateStore,
       config: { dryRun: false },
-      now: new Date('2026-12-11T20:05:00Z')
+      now: new Date('2026-12-11T20:02:00Z')
     });
     assert.equal(res.actionsApplied, 0);
     assert.equal(res.skippedCount, 1);
@@ -392,7 +392,7 @@ describe('schedulerEngine', () => {
         dryRun: false,
         blackoutWindows: [{ start: '2026-12-11T00:00:00Z', end: '2026-12-12T00:00:00Z', reason: 'Year-end freeze' }]
       },
-      now: new Date('2026-12-11T20:05:00Z')
+      now: new Date('2026-12-11T20:02:00Z')
     });
     assert.equal(bwRes.actionsApplied, 0);
     assert.equal(bwRes.skippedCount, 1);
@@ -459,10 +459,58 @@ describe('schedulerEngine', () => {
       api,
       stateStore,
       config: { dryRun: false },
-      now: new Date('2026-12-11T08:05:00Z')
+      now: new Date('2026-12-11T08:02:00Z')
     });
     assert.equal(res.actionsApplied, 1);
     assert.equal(res.errorCount, 0);
     assert.deepEqual(attemptedSearchTiers, ['S30_HIGHCPU_NVME', 'S40_HIGHCPU_NVME']);
+  });
+
+  it('sends a daily 9 AM 24-hour digest in defaultTimezone once per day via idempotency lock', async () => {
+    const posted = [];
+    const http = { post: async (req) => { posted.push(JSON.parse(req.body)); return { statusCode: 200 }; } };
+    const api = {
+      listProjects: async () => [{ id: 'p1', name: 'Prod' }],
+      listClusters: async () => [
+        {
+          name: 'c1',
+          stateName: 'IDLE',
+          paused: false,
+          tags: [
+            { key: 'sched_tz', value: 'Asia_Kolkata' },
+            { key: 'sched_night_off', value: 'DAILY 20.00@pause' }
+          ],
+          replicationSpecs: [
+            { regionConfigs: [{ providerName: 'AWS', regionName: 'AP_SOUTH_1', priority: 7, electableSpecs: { instanceSize: 'M20', nodeCount: 3 } }] }
+          ]
+        }
+      ],
+      patchCluster: async () => ({})
+    };
+    const stateStore = createMockStateStore();
+    // 09:00 Asia_Kolkata (UTC+5:30) = 03:30 UTC
+    const nineAmIst = new Date('2026-12-11T03:32:00Z');
+    await runScheduler({
+      api,
+      stateStore,
+      http,
+      webhookUrl: 'https://chat.googleapis.com/v1/spaces/AAA/messages',
+      config: { dryRun: false, defaultTimezone: 'Asia_Kolkata', dailyDigestEnabled: true, dailyDigestHour: 9 },
+      now: nineAmIst
+    });
+    assert.equal(posted.length, 1);
+    assert.match(posted[0].text, /Daily Digest \(2026-12-11, next 24h\)/);
+    assert.match(posted[0].text, /c1 \(night_off\): Pause cluster/);
+
+    // Re-running in the same 09:00 bucket does not send a duplicate digest
+    await runScheduler({
+      api,
+      stateStore,
+      http,
+      webhookUrl: 'https://chat.googleapis.com/v1/spaces/AAA/messages',
+      config: { dryRun: false, defaultTimezone: 'Asia_Kolkata', dailyDigestEnabled: true, dailyDigestHour: 9 },
+      now: nineAmIst
+    });
+    assert.equal(posted.length, 1);
   });
 });

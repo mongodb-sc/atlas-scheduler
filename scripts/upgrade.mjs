@@ -9,7 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { computeUpgradePlan } = require('../src/installerCore');
+const { computeUpgradePlan, mergeConfigNonDestructively } = require('../src/installerCore');
+const { DEFAULT_CONFIG } = require('../src/constants');
+const { parseTimezone } = require('../src/timezone');
 const P = require('../src/provisioning');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -70,13 +72,33 @@ async function main() {
     if (!app) throw new Error(`No "Triggers" app found in project ${projectId}; refusing to guess. Re-run install if this project was never set up.`);
 
     const base = `/groups/${projectId}/apps/${app._id}`;
-    const [existingFns, existingTriggers] = await Promise.all([
+    const [existingFns, existingTriggers, existingValues, existingSecrets] = await Promise.all([
       appServicesFetch(token, `${base}/functions`),
-      appServicesFetch(token, `${base}/triggers`)
+      appServicesFetch(token, `${base}/triggers`),
+      appServicesFetch(token, `${base}/values`),
+      appServicesFetch(token, `${base}/secrets`)
     ]);
 
-    // The Values API does not return stored content, so the runtime (not this script) merges
-    // new bundled defaults under the operator's SCHEDULER_CONFIG. We never rewrite that value.
+    // Try to read the stored SCHEDULER_CONFIG plain value so we can prompt only for newly added keys
+    // and merge non-destructively (existing customer keys always win).
+    let existingConfig = null;
+    const configValMeta = (existingValues || []).find((v) => v.name === 'SCHEDULER_CONFIG');
+    if (configValMeta && configValMeta._id) {
+      try {
+        const valDetail = await appServicesFetch(token, `${base}/values/${configValMeta._id}`);
+        if (valDetail && valDetail.value && typeof valDetail.value === 'object' && !Array.isArray(valDetail.value)) {
+          existingConfig = valDetail.value;
+        }
+      } catch {
+        existingConfig = null;
+      }
+    }
+
+    const hasWebhookSecret = (existingSecrets || []).some((s) => s.name === 'WEBHOOK_URL');
+    const missingConfigInfo = existingConfig
+      ? mergeConfigNonDestructively(existingConfig, DEFAULT_CONFIG)
+      : { merged: null, addedKeys: [] };
+
     // Installed version is read from the deployed runScheduler source (GET returns `source`).
     // The version string alone can't tell builds apart (it stays 1.0.0 across fixes), so also
     // compare the full deployed source with the local build.
@@ -94,7 +116,9 @@ async function main() {
       currentVersion: installedVersion,
       targetVersion: pkg.version,
       existingFunctions: existingFns.map((f) => f.name),
-      targetFunctions: P.RUNTIME_FUNCTIONS
+      targetFunctions: P.RUNTIME_FUNCTIONS,
+      existingConfig: existingConfig || {},
+      defaultConfig: DEFAULT_CONFIG
     });
 
     console.log('Upgrade plan:');
@@ -110,8 +134,14 @@ async function main() {
     );
     console.log(`  Functions to create: ${plan.functionsToCreate.join(', ') || '(none)'}`);
     console.log(`  Functions to update: ${plan.functionsToUpdate.join(', ') || '(none)'}`);
-    console.log('  SCHEDULER_CONFIG:    NOT rewritten; new defaults apply automatically (customer keys win)');
-    console.log('  Touches Secrets:     NO (preserved)');
+    console.log(
+      `  New config keys:     ${
+        existingConfig
+          ? missingConfigInfo.addedKeys.join(', ') || '(none — all keys present)'
+          : '(unreadable via API — runtime defaults apply automatically; existing keys untouched)'
+      }`
+    );
+    console.log(`  WEBHOOK_URL secret:  ${hasWebhookSecret ? 'already configured (preserved)' : 'not set (will offer to configure)'}`);
     console.log('  Touches M0 State:    NO (preserved)');
     console.log(`  Trigger schedule:    ${existingTriggers.some((t) => t.name === P.TRIGGER_NAME) ? 'kept as-is' : 'will be created'}\n`);
 
@@ -119,6 +149,55 @@ async function main() {
       console.log('Dry-run complete. Re-run without --dry-run to apply atomically.');
       return;
     }
+
+    // Prompt only for newly introduced settings that were not configured in a previous install/upgrade.
+    const promptOverrides = {};
+    if (existingConfig && missingConfigInfo.addedKeys.includes('defaultTimezone')) {
+      let tz = (process.env.SCHEDULER_DEFAULT_TZ || '').trim();
+      if (!tz) {
+        tz = (
+          await rl.question('New setting — Default timezone for daily 9 AM digest & fallback (e.g. UTC, Asia_Kolkata, America_New_York) [UTC]: ')
+        ).trim() || 'UTC';
+      }
+      if (!parseTimezone(tz)) {
+        console.log(`Unrecognized timezone "${tz}"; falling back to UTC.`);
+        tz = 'UTC';
+      }
+      promptOverrides.defaultTimezone = tz;
+    }
+
+    let newWebhookUrl = '';
+    if (!hasWebhookSecret) {
+      const CHANNEL_OPTIONS = [
+        { id: 'slack', label: 'Slack (Incoming Webhook)' },
+        { id: 'google_chat', label: 'Google Chat / Google Space (Incoming Webhook)' },
+        { id: 'teams', label: 'Microsoft Teams (Incoming Webhook / Workflow)' },
+        { id: 'discord', label: 'Discord (Webhook)' },
+        { id: 'generic', label: 'Generic HTTPS Webhook (JSON)' },
+        { id: 'skip', label: 'Skip (keep unconfigured)' }
+      ];
+      newWebhookUrl = (process.env.SCHEDULER_WEBHOOK_URL || '').trim();
+      if (!newWebhookUrl) {
+        console.log('\nNew setting — Notification channel for run alerts & daily 9 AM 24h digest:');
+        CHANNEL_OPTIONS.forEach((opt, i) => console.log(`  ${i + 1}. ${opt.label}`));
+        const chRaw = (await rl.question(`Select channel [1-${CHANNEL_OPTIONS.length}, default ${CHANNEL_OPTIONS.length} (Skip)]: `)).trim();
+        const chIdx = chRaw ? Number(chRaw) - 1 : CHANNEL_OPTIONS.length - 1;
+        const chosen = CHANNEL_OPTIONS[chIdx] || CHANNEL_OPTIONS[CHANNEL_OPTIONS.length - 1];
+        if (chosen.id !== 'skip') {
+          const entered = (await rl.question(`Enter ${chosen.label} https:// Webhook URL: `)).trim();
+          if (entered && entered.startsWith('https://')) {
+            newWebhookUrl = entered;
+            promptOverrides.webhookChannel = chosen.id;
+          } else if (entered) {
+            console.log('Webhook URL must start with https:// — skipping webhook setup.');
+          }
+        }
+      }
+    }
+
+    const updatedConfig = existingConfig && (missingConfigInfo.addedKeys.length > 0 || Object.keys(promptOverrides).length > 0)
+      ? { ...missingConfigInfo.merged, ...promptOverrides }
+      : null;
 
     const fnSource = (name) => fs.readFileSync(path.join(rootDir, 'atlas-app', 'functions', `${name}.js`), 'utf8');
     const crud = (collection) => ({
@@ -128,6 +207,7 @@ async function main() {
     });
     const functionsApi = crud('functions');
     const valuesApi = crud('values');
+    const secretsApi = crud('secrets');
     const triggersApi = crud('triggers');
 
     const result = await P.runInDeploymentDraft({
@@ -141,6 +221,21 @@ async function main() {
           const res = await P.upsertByName({ ...functionsApi, name, body: P.buildFunctionBody(name, fnSource(name)) });
           fnIds[name] = res.id;
           console.log(`  function ${name} (${res.action})`);
+        }
+
+        if (newWebhookUrl) {
+          await P.upsertByName({ ...secretsApi, name: 'WEBHOOK_URL', body: { name: 'WEBHOOK_URL', value: newWebhookUrl } });
+          await P.upsertByName({ ...valuesApi, name: 'WEBHOOK_URL', body: P.buildSecretValueBody('WEBHOOK_URL') });
+          console.log('  secret+value WEBHOOK_URL (configured)');
+        }
+
+        if (updatedConfig) {
+          await P.upsertByName({
+            ...valuesApi,
+            name: 'SCHEDULER_CONFIG',
+            body: P.buildPlainValueBody('SCHEDULER_CONFIG', updatedConfig)
+          });
+          console.log(`  value SCHEDULER_CONFIG (added missing keys: ${missingConfigInfo.addedKeys.join(', ') || 'overrides'})`);
         }
 
         // Presets: create if missing only; customer edits are preserved.

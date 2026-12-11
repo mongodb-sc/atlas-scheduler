@@ -14,6 +14,7 @@ A 100% serverless, tag-driven **MongoDB Atlas cluster scheduler** running exclus
 - **7-Day Upcoming Events Preview:** Run `previewUpcomingEvents()` directly from the Atlas UI Function Console to inspect upcoming events, diffs, and warnings.
 - **M0 Audit & Idempotency State:** Auto-provisions a free M0 cluster in a dedicated `atlas-scheduler` project to store `runs`, `executions`, and `locks` (with 90-day TTL indexes).
 - **Enterprise Security Guardrails:** Starts in `dryRun: true`, enforces `protectedTags` (e.g., `environment: production`), blocks destructive `patch` fields by default, and enforces `maxInstanceSize` / `maxDiskSizeGB` spend caps.
+- **Multi-Channel Notifications & Daily 9 AM Digest:** Supports Slack, Google Chat (Google Space), Microsoft Teams, Discord, and generic HTTPS webhooks, plus a daily 9 AM (in `defaultTimezone`) summary of all events scheduled for the next 24 hours.
 
 ---
 
@@ -43,7 +44,7 @@ The installer will:
 
 1. Ask for your Cloud Provider (`AWS`, `AZURE`, or `GCP`) and show **only regions supported by both Atlas App Services and Atlas Free (M0)** (with an optional toggle for non-M0 regions offering nearest-M0 fallback or linking an existing cluster in the state project).
 2. Create (or reuse) the `atlas-scheduler` project + M0 `scheduler-state` cluster.
-3. Deploy `runScheduler`, `previewUpcomingEvents`, `getAuditHistory`, Values, Secrets, and the 15-minute Scheduled Trigger (starting safely in `dryRun: true`).
+3. Deploy `runScheduler`, `previewUpcomingEvents`, `getAuditHistory`, Values, Secrets, and the 15-minute Scheduled Trigger (starting safely in `dryRun: true`). Expired `sched_*` one-time tags are removed automatically (`autoCleanupOneTimeTags: true`).
 4. Bulk-add the region's Atlas Functions outbound IPs to the runtime Service Account's API access list, and print them plus the official MongoDB documentation link ([Function Security Outbound IP Access](https://www.mongodb.com/docs/atlas/atlas-ui/triggers/functions/security)). If the add fails, the installer exits non-zero and prints a `curl` command to add them yourself.
 
 > **Important (IP Access List):** Atlas enables *"Require IP Access List for the Atlas Administration API"* by default. Never disable this setting or use `0.0.0.0/0` — add only the Atlas Functions outbound IPs shown during installation to your runtime Service Account's API Access List.
@@ -58,7 +59,7 @@ If you prefer manual setup:
 2. Under **Triggers → Linked Data Sources**, link `scheduler-state` as `mongodb-atlas`.
 3. Under **Values & Secrets**, create Secrets for `ATLAS_CLIENT_ID` & `ATLAS_CLIENT_SECRET` (or `ATLAS_PUBLIC_KEY` & `ATLAS_PRIVATE_KEY`), plus Values `ATLAS_ORG_ID`, `SCHEDULER_CONFIG`, `SCHEDULER_PRESETS`, and `SCHEDULER_VERSION`.
 4. Copy-paste the 3 built files from `atlas-app/functions/` (`runScheduler.js`, `previewUpcomingEvents.js`, `getAuditHistory.js`) into **Triggers → Functions**.
-5. Create a Scheduled Trigger (`*/15 * * * *`) pointing to `runScheduler`.
+5. Create a Scheduled Trigger (`*/15 * * * *`) pointing to `runScheduler`. Keep this cron in step with `SCHEDULER_CONFIG.windowMinutes` (default `15`).
 
 ---
 
@@ -152,4 +153,4 @@ This project is inspired by [wbleonard/atlas-cluster-automation-v2](https://gith
 
 ## Terraform / IaC Note
 
-If you manage Atlas clusters with Terraform (`mongodbatlas_advanced_cluster`), add `lifecycle { ignore_changes = [paused, replication_specs] }` on scheduled clusters so `terraform apply` does not revert scheduled scaling/pausing.
+If you manage Atlas clusters with Terraform (`mongodbatlas_advanced_cluster`), add `lifecycle { ignore_changes = [paused, replication_specs, tags] }` on scheduled clusters. Without `tags`, the next apply puts back the expired `sched_*` one-time tags the scheduler removed. Set `autoCleanupOneTimeTags: false` instead if Terraform should keep owning those tags.

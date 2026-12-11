@@ -18,6 +18,7 @@ const {
   buildBulkAccessListEntries
 } = require('../src/installerCore');
 const P = require('../src/provisioning');
+const { parseTimezone } = require('../src/timezone');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
@@ -389,6 +390,50 @@ async function main() {
     }
     if (!app || !app._id) throw new Error('App Services did not return an app _id for the Triggers app.');
 
+    // 5b. Default timezone & optional notification channel (Slack, Google Chat, Teams, Discord, Generic)
+    let defaultTimezone = (process.env.SCHEDULER_DEFAULT_TZ || '').trim();
+    if (!defaultTimezone) {
+      const tzInput = (
+        await rl.question('\nDefault timezone for daily 9 AM digest & fallback (e.g. UTC, Asia_Kolkata, America_New_York) [UTC]: ')
+      ).trim();
+      defaultTimezone = tzInput || 'UTC';
+    }
+    if (!parseTimezone(defaultTimezone)) {
+      console.log(`Unrecognized timezone "${defaultTimezone}"; falling back to UTC.`);
+      defaultTimezone = 'UTC';
+    }
+
+    const CHANNEL_OPTIONS = [
+      { id: 'slack', label: 'Slack (Incoming Webhook)' },
+      { id: 'google_chat', label: 'Google Chat / Google Space (Incoming Webhook)' },
+      { id: 'teams', label: 'Microsoft Teams (Incoming Webhook / Workflow)' },
+      { id: 'discord', label: 'Discord (Webhook)' },
+      { id: 'generic', label: 'Generic HTTPS Webhook (JSON)' },
+      { id: 'skip', label: 'Skip (configure later)' }
+    ];
+    let webhookChannel = 'auto';
+    let webhookUrl = (process.env.SCHEDULER_WEBHOOK_URL || '').trim();
+    if (!webhookUrl) {
+      console.log('\nNotification channel for run alerts & daily 9 AM 24h digest:');
+      CHANNEL_OPTIONS.forEach((opt, i) => console.log(`  ${i + 1}. ${opt.label}`));
+      const chRaw = (await rl.question(`Select channel [1-${CHANNEL_OPTIONS.length}, default ${CHANNEL_OPTIONS.length} (Skip)]: `)).trim();
+      const chIdx = chRaw ? Number(chRaw) - 1 : CHANNEL_OPTIONS.length - 1;
+      const chosenChannel = CHANNEL_OPTIONS[chIdx] || CHANNEL_OPTIONS[CHANNEL_OPTIONS.length - 1];
+      if (chosenChannel.id !== 'skip') {
+        webhookChannel = chosenChannel.id;
+        const enteredUrl = (await rl.question(`Enter ${chosenChannel.label} https:// Webhook URL: `)).trim();
+        if (enteredUrl && enteredUrl.startsWith('https://')) {
+          webhookUrl = enteredUrl;
+        } else if (enteredUrl) {
+          console.log('Webhook URL must start with https:// — skipping webhook setup for now.');
+          webhookChannel = 'auto';
+        }
+      }
+    }
+    if (webhookUrl) {
+      secrets.WEBHOOK_URL = webhookUrl;
+    }
+
     // 6. All App Services changes go into one deployment draft, deployed atomically.
     const base = `/groups/${projectId}/apps/${app._id}`;
     const fnSources = Object.fromEntries(
@@ -398,7 +443,12 @@ async function main() {
       ])
     );
     const presets = JSON.parse(fs.readFileSync(path.join(rootDir, 'atlas-app', 'values', 'SCHEDULER_PRESETS.json'), 'utf8'));
-    const initialConfig = { ...DEFAULT_CONFIG, excludedProjectIds: [projectId] };
+    const initialConfig = {
+      ...DEFAULT_CONFIG,
+      defaultTimezone,
+      webhookChannel,
+      excludedProjectIds: [projectId]
+    };
 
     const crud = (collection) => ({
       list: () => appServicesFetch(token, `${base}/${collection}`),

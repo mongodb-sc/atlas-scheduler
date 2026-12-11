@@ -2,7 +2,12 @@
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { sendWebhookNotification, buildHighlights } = require('../src/notifier');
+const {
+  sendWebhookNotification,
+  sendDailyDigestNotification,
+  detectWebhookChannel,
+  buildHighlights
+} = require('../src/notifier');
 
 describe('notifier', () => {
   it('skips sending when disabled, missing url/http, or non-https', async () => {
@@ -76,5 +81,51 @@ describe('notifier', () => {
     assert.equal(parsed.event, 'atlas_scheduler_run');
     assert.deepEqual(parsed.highlights, []);
     assert.deepEqual(buildHighlights(null), []);
+  });
+
+  it('auto-detects and formats Google Chat, Microsoft Teams, and Discord webhooks', async () => {
+    assert.equal(detectWebhookChannel('https://chat.googleapis.com/v1/spaces/AAA/messages?key=k&token=t'), 'google_chat');
+    assert.equal(detectWebhookChannel('https://org.webhook.office.com/webhookb2/abc'), 'teams');
+    assert.equal(detectWebhookChannel('https://discord.com/api/webhooks/123/tok'), 'discord');
+    assert.equal(detectWebhookChannel('https://example.com/hook', 'google_chat'), 'google_chat');
+
+    const calls = [];
+    const http = { post: async (req) => { calls.push(JSON.parse(req.body)); return { statusCode: 200 }; } };
+    const summary = { bucketKey: '2026-12-11T09:00', clustersScanned: 1, actionsApplied: 1, dryRunCount: 0, skippedCount: 0, errorCount: 0 };
+
+    await sendWebhookNotification({ webhookUrl: 'https://chat.googleapis.com/v1/spaces/AAA/messages', summary, executions: [], http });
+    await sendWebhookNotification({ webhookUrl: 'https://org.webhook.office.com/webhookb2/abc', summary, executions: [], http });
+    await sendWebhookNotification({ webhookUrl: 'https://discord.com/api/webhooks/123/tok', summary, executions: [], http });
+
+    assert.equal(typeof calls[0].text, 'string');
+    assert.equal(calls[0].blocks, undefined);
+    assert.equal(typeof calls[1].title, 'string');
+    assert.equal(typeof calls[1].text, 'string');
+    assert.equal(typeof calls[2].content, 'string');
+  });
+
+  it('sends a daily 24-hour digest formatted for Google Chat and generic webhooks', async () => {
+    const calls = [];
+    const http = { post: async (req) => { calls.push(JSON.parse(req.body)); return { statusCode: 200 }; } };
+    const res = await sendDailyDigestNotification({
+      webhookUrl: 'https://chat.googleapis.com/v1/spaces/AAA/messages',
+      timezone: 'Asia_Kolkata',
+      dateKey: '2026-12-11',
+      events: [
+        {
+          scheduledLocal: '2026-12-11 20:00 Asia_Kolkata',
+          projectName: 'Prod',
+          clusterName: 'app-1',
+          ruleName: 'night_off',
+          actionSummary: 'Pause cluster'
+        }
+      ],
+      http
+    });
+    assert.equal(res.sent, true);
+    assert.equal(res.channel, 'google_chat');
+    assert.equal(res.eventCount, 1);
+    assert.match(calls[0].text, /Daily Digest \(2026-12-11, next 24h\)/);
+    assert.match(calls[0].text, /app-1 \(night_off\): Pause cluster/);
   });
 });

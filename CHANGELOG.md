@@ -2,6 +2,16 @@
 
 All notable changes to **Atlas Scheduler** are documented in this file.
 
+## [1.0.2]
+### Added
+- Multi-channel webhook notifications: Slack, Google Chat (Google Space), Microsoft Teams, Discord, and generic HTTPS webhooks (`webhookChannel` auto-detected or configured explicitly).
+- Daily 9 AM 24-hour upcoming-events digest in `SCHEDULER_CONFIG.defaultTimezone` (`dailyDigestEnabled: true`, `dailyDigestHour: 9`), protected by a daily idempotency lock.
+- Installer (`npm run install:atlas`) now prompts for default timezone and preferred notification channel (or skip).
+- Upgrader (`npm run upgrade`) now detects newly introduced settings missing from previous installs (such as `defaultTimezone` and `WEBHOOK_URL`) and prompts only for those, merging non-destructively without touching existing config or secrets.
+
+### Changed
+- Default `autoCleanupOneTimeTags` is `true`. Cleanup still removes only expired `sched_*` one-time rule tags, and only when the cluster is `IDLE` and the run is not a dry run.
+
 ## [1.0.1]
 ### Added
 - Analytics-only tier scaling (`scale analytics_tier ...`) and relative tier stepping (`+N`/`-N`, `up`/`down`).

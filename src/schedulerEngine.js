@@ -1,7 +1,7 @@
 'use strict';
 
 const { DEFAULT_CONFIG, stepInstanceTier, stepSearchTier } = require('./constants');
-const { formatLocalTimestamp, localToUtcDate } = require('./timezone');
+const { formatLocalTimestamp, localToUtcDate, utcToLocalParts } = require('./timezone');
 const { parseClusterTags } = require('./tagParser');
 const {
   getEvaluationWindow,
@@ -11,10 +11,33 @@ const {
 } = require('./scheduleEvaluator');
 const { buildClusterPatch, buildSearchDeploymentPatch, isDedicatedCluster } = require('./patchBuilder');
 const { validateActionAgainstPolicy, redactSecrets } = require('./securityPolicy');
-const { sendWebhookNotification } = require('./notifier');
+const { sendWebhookNotification, sendDailyDigestNotification } = require('./notifier');
 
 function mergeDefaults(userConfig) {
   return Object.assign({}, DEFAULT_CONFIG, userConfig || {});
+}
+
+function getDailyDigestTarget(win, config) {
+  if (!config || config.dailyDigestEnabled === false) return null;
+  const tz = config.defaultTimezone || 'UTC';
+  const hour = typeof config.dailyDigestHour === 'number' ? config.dailyDigestHour : 9;
+  const local = utcToLocalParts(win.windowStart, tz);
+  const targetUtc = localToUtcDate(
+    { year: local.year, month: local.month, day: local.day, hour: hour, minute: 0 },
+    tz
+  );
+  if (!targetUtc) return null;
+  const tMs = targetUtc.getTime();
+  if (tMs >= win.windowStart.getTime() && tMs < win.windowEnd.getTime()) {
+    const pad2 = function (n) { return n < 10 ? '0' + n : String(n); };
+    const dateKey = local.year + '-' + pad2(local.month) + '-' + pad2(local.day);
+    return {
+      dateKey: dateKey,
+      timezone: tz,
+      lockKey: 'daily_digest:' + dateKey
+    };
+  }
+  return null;
 }
 
 function shouldIncludeProject(projectId, config) {
@@ -195,6 +218,11 @@ async function runScheduler(opts) {
   const lockSet = {};
   for (let i = 0; i < existingLocks.length; i++) lockSet[existingLocks[i]] = true;
 
+  const digestTarget =
+    opts.webhookUrl && config.webhookMode !== 'off' ? getDailyDigestTarget(win, config) : null;
+  const shouldCollectDigest = Boolean(digestTarget && !lockSet[digestTarget.lockKey]);
+  const digestEvents = [];
+
   const projects = await api.listProjects();
   const executions = [];
   const newLockKeys = [];
@@ -232,6 +260,29 @@ async function runScheduler(opts) {
         warnings.push(proj.name + '/' + cluster.name + ': ' + parsed.warnings[w]);
       }
       if (!parsed.enabled || parsed.rules.length === 0) continue;
+
+      if (shouldCollectDigest && isDedicatedCluster(cluster)) {
+        const upcoming = generateUpcomingEvents(
+          parsed.rules,
+          win.windowStart,
+          1,
+          parsed.timezone || config.defaultTimezone || 'UTC'
+        );
+        for (let u = 0; u < upcoming.length; u++) {
+          const ev = upcoming[u];
+          const built = isSearchScaleAction(ev.rule.action)
+            ? { summary: 'Scale Atlas Search deployment' }
+            : buildClusterPatch(cluster, ev.rule.action, presets);
+          digestEvents.push({
+            scheduledUtcMs: ev.timestampUtc.getTime(),
+            scheduledLocal: formatLocalTimestamp(ev.timestampUtc, digestTarget.timezone),
+            projectName: proj.name,
+            clusterName: cluster.name,
+            ruleName: ev.rule.name,
+            actionSummary: built.summary || ev.rule.action.type
+          });
+        }
+      }
 
       const effectiveDryRun = parsed.dryRun !== null ? parsed.dryRun : Boolean(config.dryRun);
 
@@ -502,6 +553,25 @@ async function runScheduler(opts) {
     errorCount: errorCount
   };
 
+  if (shouldCollectDigest) {
+    digestEvents.sort(function (a, b) { return a.scheduledUtcMs - b.scheduledUtcMs; });
+    try {
+      const digestRes = await sendDailyDigestNotification({
+        webhookUrl: opts.webhookUrl,
+        webhookChannel: config.webhookChannel,
+        timezone: digestTarget.timezone,
+        dateKey: digestTarget.dateKey,
+        events: digestEvents,
+        http: opts.http
+      });
+      if (digestRes && digestRes.sent) {
+        newLockKeys.push(digestTarget.lockKey);
+      }
+    } catch (e) {
+      warnings.push('Daily digest notification failed: ' + e.message);
+    }
+  }
+
   if (stateStore) {
     await stateStore.recordLockKeys(newLockKeys, win.bucketKey);
     await stateStore.insertExecutions(executions);
@@ -513,6 +583,7 @@ async function runScheduler(opts) {
       await sendWebhookNotification({
         webhookUrl: opts.webhookUrl,
         webhookMode: config.webhookMode,
+        webhookChannel: config.webhookChannel,
         summary: runSummary,
         executions: executions,
         http: opts.http
