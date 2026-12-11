@@ -13,12 +13,12 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 41 |
-| Passed | 3 |
+| Passed | 5 |
 | Failed | 0 |
 | In progress | 0 |
 | Blocked / N/A | 0 |
-| Not started | 38 |
-| **Coverage** | **3 / 41 (7%)** |
+| Not started | 36 |
+| **Coverage** | **5 / 41 (12%)** (`T05` partial) |
 
 ---
 
@@ -31,9 +31,9 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T01` | P0 | 0 — Clean Slate | Remove previous `atlas-scheduler` project, M0, and old runtime Service Accounts / keys | Pass | No `atlas-scheduler` project in org `APAC-Demo`. Leftover Service Account `atlas-scheduler-runtime` deleted (approved, HTTP 204). No service accounts remain |
 | `T02` | P0 | 0 — Clean Slate | Create IP-restricted Org Owner key + `scheduler-e2e-test` project with M10 `test-m10` | Pass | Project `scheduler-e2e-test` (`6b1bdad228fdc80003e44e1f`), `test-m10` M10 AWS `AP_SOUTH_1` reached `IDLE`. Org `apiAccessListRequired` on. Key `ajay-local-api-key` (IP-restricted) |
 | `T03` | P0 | 0 — Clean Slate | Local pre-flight: `npm test` (all pass) & `npm run build` (all 5 bundles < 100k chars) | Pass | `92/92` passing; max bundle 91,129 chars |
-| `T04` | P0 | 1 — Install | Run `npm run install:atlas` (M0-filtered region, OAuth2 `[1]`, timezone, webhook, outbound IPs) | In progress | Confirmed by you. Run by you in terminal (webhook prompt). Grant scope limited to `scheduler-e2e-test` via exclusions. Region is picked from the menu (`SCHEDULER_REGION` is ignored by the installer) |
-| `T05` | P0 | 1 — Install | Verify Atlas resources: project, M0 `scheduler-state`, 5 functions, Values, Secrets, `*/15` trigger | Not started | — |
-| `T06` | P0 | 1 — Install | Least-privilege RBAC: grant `Project Cluster Manager` on `scheduler-e2e-test` only | Not started | — |
+| `T04` | P0 | 1 — Install | Run `npm run install:atlas` (M0-filtered region, OAuth2 `[1]`, timezone, webhook, outbound IPs) | Pass | Installer completed (region picked as `AWS — Mumbai (ap-south-1)`). M0 `scheduler-state` IDLE, Triggers draft `6b1bdf62e7b6f9c942f9decd` deployed, 28 outbound IPs bulk-added to runtime SA |
+| `T05` | P0 | 1 — Install | Verify Atlas resources: project, M0 `scheduler-state`, 5 functions, Values, Secrets, `*/15` trigger | Partial Pass | Verified by API: project `atlas-scheduler`, M0 `scheduler-state` IDLE (AWS AP_SOUTH_1). Functions, values, secrets, and `*/15` trigger are verified by installer only. Still to check in Atlas UI |
+| `T06` | P0 | 1 — Install | Least-privilege RBAC: grant `Project Cluster Manager` on `scheduler-e2e-test` only | Pass | Runtime SA `atlas-scheduler-runtime` has `ORG_READ_ONLY` at org level and `GROUP_CLUSTER_MANAGER` only on `scheduler-e2e-test`. No SA on the 6 excluded projects |
 | `T07` | P0 | 1 — Install | Org discovery & scope filters (`previewUpcomingEvents` lists `test-m10`, excludes `atlas-scheduler`, no 403) | Not started | — |
 | `T08` | P0 | 1 — Install | Secret redaction: zero API keys, OAuth tokens, or webhook URLs in logs or M0 docs | Not started | — |
 | `T09` | P0 | 2 — Dry Run | Global `dryRun: true`: preview diff + `runScheduler` writes `dry_run` audit, cluster untouched | Not started | — |
@@ -327,7 +327,7 @@ Terminate `test-m10` and delete `scheduler-e2e-test` (leave `atlas-scheduler` M0
 
 ### `T41` — Rotate credentials & clean local files
 1. Revoke/delete the install-time Org Owner API key.
-2. Rotate any webhook URLs that were exposed in terminal output.
+2. **Rotate the Google Chat webhook** (the URL was printed in the terminal transcript during `T04`). Regenerate it in the Space settings, then update the `WEBHOOK_URL` secret in Atlas.
 3. Delete any temporary read-only state-DB user, its IP access entry, and `~/.atlas-scheduler-state-uri`.
 - **Pass:** No stale credentials remain locally or in Atlas.
 
@@ -339,6 +339,7 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-11 17:10 | `T04`, `T05`, `T06` | Pass / Partial Pass | Installer run by user. Verified state project, M0 IDLE, runtime SA scope. Installer fixes: masked secret prompts, `SCHEDULER_REGION` now applied or rejected. Google Chat webhook URL was printed in the terminal transcript, so it must be rotated (T41) |
 | 2026-12-11 16:58 | `T02` | Pass | `test-m10` reached `IDLE` (M10, AWS `AP_SOUTH_1`, MongoDB 9.0.9) |
 | 2026-12-11 16:55 | `T01` | Pass | Deleted leftover Service Account `atlas-scheduler-runtime` (approved). No service accounts remain in `APAC-Demo` |
 | 2026-12-11 16:50 | `T01`, `T02` | Partial / In progress | Read-only inventory of `APAC-Demo`. Org `apiAccessListRequired` set to `true` (approved). Created project `scheduler-e2e-test` and cluster `test-m10` (M10, AWS `AP_SOUTH_1`, `CREATING`). Atlas CLI session expired, so project and cluster were created via Admin API with the same key |

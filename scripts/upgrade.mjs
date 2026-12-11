@@ -3,12 +3,12 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
+const { createPrompter } = require('../src/prompt');
 const { computeUpgradePlan, mergeConfigNonDestructively } = require('../src/installerCore');
 const { DEFAULT_CONFIG } = require('../src/constants');
 const { isSupportedTimezone } = require('../src/timezone');
@@ -58,13 +58,13 @@ async function appServicesFetch(token, relPath, { method = 'GET', body } = {}) {
 
 async function main() {
   const dryRun = process.argv.includes('--dry-run');
-  const rl = readline.createInterface({ input, output });
+  const rl = createPrompter({ input, output });
   try {
     console.log(`\nAtlas Scheduler — In-Place Upgrader (target v${pkg.version})${dryRun ? ' [DRY RUN]' : ''}\n`);
 
-    const projectId = process.env.SCHEDULER_PROJECT_ID || (await rl.question('Scheduler State Project ID: ')).trim();
-    const pubKey = process.env.ATLAS_INSTALL_PUBLIC_KEY || (await rl.question('Admin Programmatic API Public Key: ')).trim();
-    const privKey = process.env.ATLAS_INSTALL_PRIVATE_KEY || (await rl.question('Admin Programmatic API Private Key: ')).trim();
+    const projectId = process.env.SCHEDULER_PROJECT_ID || (await rl.ask('Scheduler State Project ID: ')).trim();
+    const pubKey = process.env.ATLAS_INSTALL_PUBLIC_KEY || (await rl.askSecret('Admin Programmatic API Public Key: ')).trim();
+    const privKey = process.env.ATLAS_INSTALL_PRIVATE_KEY || (await rl.askSecret('Admin Programmatic API Private Key: ')).trim();
 
     const token = await appServicesLogin(pubKey, privKey);
     const apps = (await appServicesFetch(token, `/groups/${projectId}/apps?product=atlas`)) || [];
@@ -156,7 +156,7 @@ async function main() {
       let tz = (process.env.SCHEDULER_DEFAULT_TZ || '').trim();
       if (!tz) {
         tz = (
-          await rl.question('New setting — Default timezone for daily 9 AM digest & fallback (e.g. UTC, Asia_Kolkata, America_New_York) [UTC]: ')
+          await rl.ask('New setting — Default timezone for daily 9 AM digest & fallback (e.g. UTC, Asia_Kolkata, America_New_York) [UTC]: ')
         ).trim() || 'UTC';
       }
       if (!isSupportedTimezone(tz)) {
@@ -180,11 +180,11 @@ async function main() {
       if (!newWebhookUrl) {
         console.log('\nNew setting — Notification channel for run alerts & daily 9 AM 24h digest:');
         CHANNEL_OPTIONS.forEach((opt, i) => console.log(`  ${i + 1}. ${opt.label}`));
-        const chRaw = (await rl.question(`Select channel [1-${CHANNEL_OPTIONS.length}, default ${CHANNEL_OPTIONS.length} (Skip)]: `)).trim();
+        const chRaw = (await rl.ask(`Select channel [1-${CHANNEL_OPTIONS.length}, default ${CHANNEL_OPTIONS.length} (Skip)]: `)).trim();
         const chIdx = chRaw ? Number(chRaw) - 1 : CHANNEL_OPTIONS.length - 1;
         const chosen = CHANNEL_OPTIONS[chIdx] || CHANNEL_OPTIONS[CHANNEL_OPTIONS.length - 1];
         if (chosen.id !== 'skip') {
-          const entered = (await rl.question(`Enter ${chosen.label} https:// Webhook URL: `)).trim();
+          const entered = (await rl.askSecret(`Enter ${chosen.label} https:// Webhook URL: `)).trim();
           if (entered && entered.startsWith('https://')) {
             newWebhookUrl = entered;
             promptOverrides.webhookChannel = chosen.id;

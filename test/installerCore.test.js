@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const {
   intersectAppAndM0Regions,
   findNearestM0Region,
+  resolveRegionOverride,
   mergeConfigNonDestructively,
   computeUpgradePlan,
   extractRegionOutboundIps,
@@ -105,5 +106,24 @@ describe('installerCore', () => {
     const res = extractRegionOutboundIps(sample, 'aws-ap-south-1');
     assert.equal(res.matchedRegion, null);
     assert.deepEqual(res.ips, []);
+  });
+});
+
+describe('resolveRegionOverride', () => {
+  const m0 = [
+    { id: 'aws-us-east-1', atlasRegion: 'US_EAST_1' },
+    { id: 'aws-ap-south-1', atlasRegion: 'AP_SOUTH_1' }
+  ];
+  it('matches by App Services id', () => {
+    assert.equal(resolveRegionOverride('aws-ap-south-1', m0).atlasRegion, 'AP_SOUTH_1');
+  });
+  it('matches by Atlas region name, case-insensitive', () => {
+    assert.equal(resolveRegionOverride('ap_south_1', m0).id, 'aws-ap-south-1');
+  });
+  it('throws instead of silently defaulting to the first region', () => {
+    assert.throws(() => resolveRegionOverride('aws-eu-west-1', m0), /not an M0-supported region.*aws-us-east-1/);
+  });
+  it('throws on an empty override', () => {
+    assert.throws(() => resolveRegionOverride('   ', m0), /SCHEDULER_REGION is empty/);
   });
 });

@@ -68,6 +68,24 @@ function intersectAppAndM0Regions(appRegions, provider, m0AtlasRegions) {
   return { m0Supported: m0Supported, nonM0Supported: nonM0Supported };
 }
 
+/**
+ * Resolve the SCHEDULER_REGION override against the M0-supported region list.
+ * Accepts the App Services id (e.g. "aws-ap-south-1") or the Atlas region name
+ * (e.g. "AP_SOUTH_1"), case-insensitive. Throws instead of silently falling back.
+ */
+function resolveRegionOverride(override, m0Supported) {
+  const wanted = String(override || '').trim().toLowerCase();
+  if (!wanted) throw new Error('SCHEDULER_REGION is empty.');
+  const match = (m0Supported || []).find(
+    (r) => r.id.toLowerCase() === wanted || String(r.atlasRegion).toLowerCase() === wanted
+  );
+  if (!match) {
+    const options = (m0Supported || []).map((r) => `${r.id} (${r.atlasRegion})`).join(', ');
+    throw new Error(`SCHEDULER_REGION "${override}" is not an M0-supported region for this provider. Options: ${options || 'none'}`);
+  }
+  return match;
+}
+
 function findNearestM0Region(provider, targetAtlasRegion, m0AtlasRegions) {
   const targetCoords = lookupCoordsByAtlasRegion(provider, targetAtlasRegion);
   if (!m0AtlasRegions || m0AtlasRegions.length === 0) {
@@ -176,6 +194,7 @@ function buildBulkAccessListEntries(ips) {
 module.exports = {
   intersectAppAndM0Regions,
   findNearestM0Region,
+  resolveRegionOverride,
   mergeConfigNonDestructively,
   computeUpgradePlan,
   extractRegionOutboundIps,

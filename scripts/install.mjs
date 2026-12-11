@@ -3,17 +3,18 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import readline from 'node:readline/promises';
 import crypto from 'node:crypto';
 import { stdin as input, stdout as output } from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
+const { createPrompter } = require('../src/prompt');
 const { DEFAULT_CONFIG, APP_SERVICES_REGIONS, OUTBOUND_IP_DOCS_URL } = require('../src/constants');
 const {
   intersectAppAndM0Regions,
   findNearestM0Region,
+  resolveRegionOverride,
   extractRegionOutboundIps,
   buildBulkAccessListEntries
 } = require('../src/installerCore');
@@ -189,13 +190,13 @@ function assertRegionSupportsCluster(region) {
 }
 
 async function main() {
-  const rl = readline.createInterface({ input, output });
+  const rl = createPrompter({ input, output });
   try {
     console.log(`\nAtlas Scheduler v${pkg.version} — Automated Installer\n`);
 
-    const orgId = process.env.ATLAS_ORG_ID || (await rl.question('Atlas Organization ID: ')).trim();
-    const installPub = process.env.ATLAS_INSTALL_PUBLIC_KEY || (await rl.question('Install-time Programmatic API Public Key (not stored in Atlas): ')).trim();
-    const installPriv = process.env.ATLAS_INSTALL_PRIVATE_KEY || (await rl.question('Install-time Programmatic API Private Key (not stored in Atlas): ')).trim();
+    const orgId = process.env.ATLAS_ORG_ID || (await rl.ask('Atlas Organization ID: ')).trim();
+    const installPub = process.env.ATLAS_INSTALL_PUBLIC_KEY || (await rl.askSecret('Install-time Programmatic API Public Key (not stored in Atlas): ')).trim();
+    const installPriv = process.env.ATLAS_INSTALL_PRIVATE_KEY || (await rl.askSecret('Install-time Programmatic API Private Key (not stored in Atlas): ')).trim();
 
     console.log('\nAuthenticating with Atlas App Services Admin API...');
     const token = await appServicesLogin(installPub, installPriv);
@@ -211,7 +212,7 @@ async function main() {
 
     const providerChoice = (
       process.env.SCHEDULER_PROVIDER ||
-      (await rl.question('\nSelect Cloud Provider (AWS / AZURE / GCP) [AWS]: ')) ||
+      (await rl.ask('\nSelect Cloud Provider (AWS / AZURE / GCP) [AWS]: ')) ||
       'AWS'
     ).trim().toUpperCase();
 
@@ -269,19 +270,19 @@ async function main() {
     let existingClusterName = process.env.SCHEDULER_EXISTING_CLUSTER || '';
 
     if (!process.env.SCHEDULER_REGION) {
-      const ans = (await rl.question('Choose region number [1]: ')).trim() || '1';
+      const ans = (await rl.ask('Choose region number [1]: ')).trim() || '1';
       if (ans === '0' && nonM0Supported.length > 0) {
         console.log('\nRegions without M0 support:');
         nonM0Supported.forEach((r, idx) => console.log(`  [${idx + 1}] ${r.label} (${r.id})`));
-        const nonIdx = parseInt((await rl.question('Choose region number [1]: ')).trim() || '1', 10) - 1;
+        const nonIdx = parseInt((await rl.ask('Choose region number [1]: ')).trim() || '1', 10) - 1;
         chosenRegion = nonM0Supported[Math.max(0, Math.min(nonIdx, nonM0Supported.length - 1))];
         const nearest = findNearestM0Region(providerChoice, chosenRegion.atlasRegion, m0AtlasRegions);
         console.log(`\nWarning: ${chosenRegion.id} does not support M0 free clusters.`);
         console.log(`  [1] Place M0 state cluster in nearest ${providerChoice} M0 region (${nearest?.atlasRegion}, ~${nearest?.distanceKm} km)`);
         console.log(`  [2] Link an existing cluster in project "${stateProjectName}"`);
-        const strat = (await rl.question('Choose state cluster option [1]: ')).trim() || '1';
+        const strat = (await rl.ask('Choose state cluster option [1]: ')).trim() || '1';
         if (strat === '2') {
-          existingClusterName = (await rl.question('Existing cluster name in state project: ')).trim();
+          existingClusterName = (await rl.ask('Existing cluster name in state project: ')).trim();
         } else {
           m0TargetRegion = nearest?.atlasRegion;
         }
@@ -290,6 +291,10 @@ async function main() {
         chosenRegion = m0Supported[Math.max(0, Math.min(idx, m0Supported.length - 1))];
         m0TargetRegion = chosenRegion.atlasRegion;
       }
+    } else {
+      // Non-interactive: apply the override explicitly (never silently fall back to the first region).
+      chosenRegion = resolveRegionOverride(process.env.SCHEDULER_REGION, m0Supported);
+      m0TargetRegion = chosenRegion.atlasRegion;
     }
     assertRegionSupportsCluster(chosenRegion);
 
@@ -335,18 +340,18 @@ async function main() {
     // 4. Runtime credentials.
     const runtimeAuth = (
       process.env.RUNTIME_AUTH_MODE ||
-      (await rl.question('\nRuntime Auth — [1] Auto-create least-privilege Service Account (Recommended), [2] Existing Service Account, [3] Existing API Key [1]: ')) ||
+      (await rl.ask('\nRuntime Auth — [1] Auto-create least-privilege Service Account (Recommended), [2] Existing Service Account, [3] Existing API Key [1]: ')) ||
       '1'
     ).trim();
 
     const secrets = {};
     let runtimeClientId = null;
     if (runtimeAuth === '3' || runtimeAuth === 'digest') {
-      secrets.ATLAS_PUBLIC_KEY = process.env.RUNTIME_PUBLIC_KEY || (await rl.question('Runtime API Public Key: ')).trim();
-      secrets.ATLAS_PRIVATE_KEY = process.env.RUNTIME_PRIVATE_KEY || (await rl.question('Runtime API Private Key: ')).trim();
+      secrets.ATLAS_PUBLIC_KEY = process.env.RUNTIME_PUBLIC_KEY || (await rl.askSecret('Runtime API Public Key: ')).trim();
+      secrets.ATLAS_PRIVATE_KEY = process.env.RUNTIME_PRIVATE_KEY || (await rl.askSecret('Runtime API Private Key: ')).trim();
     } else if (runtimeAuth === '2') {
-      secrets.ATLAS_CLIENT_ID = process.env.RUNTIME_CLIENT_ID || (await rl.question('Runtime Service Account Client ID: ')).trim();
-      secrets.ATLAS_CLIENT_SECRET = process.env.RUNTIME_CLIENT_SECRET || (await rl.question('Runtime Service Account Client Secret: ')).trim();
+      secrets.ATLAS_CLIENT_ID = process.env.RUNTIME_CLIENT_ID || (await rl.askSecret('Runtime Service Account Client ID: ')).trim();
+      secrets.ATLAS_CLIENT_SECRET = process.env.RUNTIME_CLIENT_SECRET || (await rl.askSecret('Runtime Service Account Client Secret: ')).trim();
       runtimeClientId = secrets.ATLAS_CLIENT_ID;
     } else {
       console.log('\nEnsuring least-privilege runtime Service Account (ORG_READ_ONLY)...');
@@ -394,7 +399,7 @@ async function main() {
     let defaultTimezone = (process.env.SCHEDULER_DEFAULT_TZ || '').trim();
     if (!defaultTimezone) {
       const tzInput = (
-        await rl.question('\nDefault timezone for daily 9 AM digest & fallback (e.g. UTC, Asia_Kolkata, America_New_York) [UTC]: ')
+        await rl.ask('\nDefault timezone for daily 9 AM digest & fallback (e.g. UTC, Asia_Kolkata, America_New_York) [UTC]: ')
       ).trim();
       defaultTimezone = tzInput || 'UTC';
     }
@@ -416,12 +421,12 @@ async function main() {
     if (!webhookUrl) {
       console.log('\nNotification channel for run alerts & daily 9 AM 24h digest:');
       CHANNEL_OPTIONS.forEach((opt, i) => console.log(`  ${i + 1}. ${opt.label}`));
-      const chRaw = (await rl.question(`Select channel [1-${CHANNEL_OPTIONS.length}, default ${CHANNEL_OPTIONS.length} (Skip)]: `)).trim();
+      const chRaw = (await rl.ask(`Select channel [1-${CHANNEL_OPTIONS.length}, default ${CHANNEL_OPTIONS.length} (Skip)]: `)).trim();
       const chIdx = chRaw ? Number(chRaw) - 1 : CHANNEL_OPTIONS.length - 1;
       const chosenChannel = CHANNEL_OPTIONS[chIdx] || CHANNEL_OPTIONS[CHANNEL_OPTIONS.length - 1];
       if (chosenChannel.id !== 'skip') {
         webhookChannel = chosenChannel.id;
-        const enteredUrl = (await rl.question(`Enter ${chosenChannel.label} https:// Webhook URL: `)).trim();
+        const enteredUrl = (await rl.askSecret(`Enter ${chosenChannel.label} https:// Webhook URL: `)).trim();
         if (enteredUrl && enteredUrl.startsWith('https://')) {
           webhookUrl = enteredUrl;
         } else if (enteredUrl) {
@@ -580,7 +585,7 @@ async function main() {
         otherProjects.forEach((p) => console.log(`  - ${p.name} (${p.id})`));
         const grantChoice = (
           process.env.SCHEDULER_AUTO_GRANT_PROJECTS ||
-          (await rl.question(
+          (await rl.ask(
             '\nGrant runtime Service Account "Project Cluster Manager" on all projects now? [1] Yes (with optional exclusions), [2] No, grant manually [1]: '
           )) ||
           '1'
@@ -590,7 +595,7 @@ async function main() {
           const excludeInput =
             process.env.SCHEDULER_EXCLUDE_PROJECTS !== undefined
               ? process.env.SCHEDULER_EXCLUDE_PROJECTS
-              : (await rl.question('Optional: comma-separated project names or IDs to exclude (press Enter for none): ')).trim();
+              : (await rl.ask('Optional: comma-separated project names or IDs to exclude (press Enter for none): ')).trim();
 
           const { toGrant, excluded } = P.selectProjectsForGrant(existingGroups.results || [], {
             stateProjectId: projectId,

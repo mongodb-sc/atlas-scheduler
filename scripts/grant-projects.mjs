@@ -7,12 +7,12 @@
  * without re-running the full installer or rotating credentials.
  */
 
-import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
+const { createPrompter } = require('../src/prompt');
 const P = require('../src/provisioning');
 
 const ATLAS_API_BASE = 'https://cloud.mongodb.com/api/atlas/v2';
@@ -71,13 +71,13 @@ async function atlasV2DigestFetch(url, { method = 'GET', publicKey, privateKey, 
 }
 
 async function main() {
-  const rl = readline.createInterface({ input, output });
+  const rl = createPrompter({ input, output });
   try {
     console.log('\n=== Atlas Scheduler — Grant Runtime Service Account to Projects ===\n');
 
-    const orgId = process.env.ATLAS_ORG_ID || (await rl.question('Atlas Organization ID: ')).trim();
-    const publicKey = process.env.ATLAS_PUBLIC_KEY || (await rl.question('Org Owner API Public Key (used locally only): ')).trim();
-    const privateKey = process.env.ATLAS_PRIVATE_KEY || (await rl.question('Org Owner API Private Key (used locally only): ')).trim();
+    const orgId = process.env.ATLAS_ORG_ID || (await rl.ask('Atlas Organization ID: ')).trim();
+    const publicKey = process.env.ATLAS_PUBLIC_KEY || (await rl.askSecret('Org Owner API Public Key (used locally only): ')).trim();
+    const privateKey = process.env.ATLAS_PRIVATE_KEY || (await rl.askSecret('Org Owner API Private Key (used locally only): ')).trim();
     if (!orgId || !publicKey || !privateKey) {
       throw new Error('ATLAS_ORG_ID, ATLAS_PUBLIC_KEY, and ATLAS_PRIVATE_KEY are required.');
     }
@@ -100,7 +100,7 @@ async function main() {
 
     const excludeInput = process.env.SCHEDULER_EXCLUDE_PROJECTS !== undefined
       ? process.env.SCHEDULER_EXCLUDE_PROJECTS
-      : (await rl.question('Projects to exclude (comma-separated names or IDs, blank for none; "atlas-scheduler" is always excluded): ')).trim();
+      : (await rl.ask('Projects to exclude (comma-separated names or IDs, blank for none; "atlas-scheduler" is always excluded): ')).trim();
 
     const { toGrant, excluded } = P.selectProjectsForGrant(allProjects, {
       stateProjectId: stateProject ? stateProject.id : null,
