@@ -30,6 +30,8 @@ We enforce **2-Credential Separation** so high-privilege keys are never stored i
 
 ---
 
+> **Manual live test plan:** See [`docs/MANUAL_TEST_PLAN.md`](docs/MANUAL_TEST_PLAN.md) for the full live-Atlas checklist and its running status. Update it as tests are run.
+
 ## Quick Start (Automated Installation)
 
 ```bash

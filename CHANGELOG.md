@@ -2,6 +2,10 @@
 
 All notable changes to **Atlas Scheduler** are documented in this file.
 
+## [1.0.7]
+### Added
+- `docs/MANUAL_TEST_PLAN.md`: the full live-Atlas manual test plan with a living status summary, new-feature tests (N1–N8), and a results log. Linked from `README.md`.
+
 ## [1.0.6]
 ### Changed
 - Synced `README.md` and `REQUIREMENTS.md` with the 5-function modular architecture (`runScheduler`, `evaluateAndApplyCluster`, `sendNotifications`, `previewUpcomingEvents`, `getAuditHistory`), multi-channel notifications, daily 9 AM digest, and interactive missing-setting prompts during `npm run upgrade`.
