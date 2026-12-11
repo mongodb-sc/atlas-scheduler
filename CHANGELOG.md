@@ -2,6 +2,13 @@
 
 All notable changes to **Atlas Scheduler** are documented in this file.
 
+## [1.0.8]
+### Fixed
+- State indexes were never created: `ensureIndexes()` swallowed every error. It now returns each failure, and `runScheduler` reports them as run warnings (`State index setup failed: ...`).
+- Idempotency lock: the unique `lockKey` index is required for it to hold under concurrent runs. It is now reported as missing when it cannot be created.
+### Added
+- Retention fallback in code: `pruneExpired` removes runs and executions older than `auditRetentionDays` and locks older than 7 days after each run, so audit data stays bounded even without TTL indexes.
+
 ## [1.0.7]
 ### Added
 - `docs/MANUAL_TEST_PLAN.md`: the full live-Atlas manual test plan with a living status summary, new-feature tests (N1–N8), and a results log. Linked from `README.md`.

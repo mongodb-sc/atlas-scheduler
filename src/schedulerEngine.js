@@ -534,8 +534,9 @@ async function runScheduler(opts) {
   const win = getEvaluationWindow(now, config.windowMinutes);
   const deadlineMs = startedAt.getTime() + (config.maxRuntimeSeconds || 240) * 1000;
 
+  let stateSetupErrors = [];
   if (stateStore && typeof stateStore.ensureIndexes === 'function') {
-    await stateStore.ensureIndexes();
+    stateSetupErrors = (await stateStore.ensureIndexes()) || [];
   }
 
   const existingLocks = stateStore ? await stateStore.getExistingLockKeys(win.bucketKey) : [];
@@ -552,6 +553,9 @@ async function runScheduler(opts) {
   const newLockKeys = [];
   const warnings = [];
   let clustersScanned = 0;
+  for (let se = 0; se < stateSetupErrors.length; se++) {
+    warnings.push('State index setup failed: ' + stateSetupErrors[se]);
+  }
   let actionsApplied = 0;
   let dryRunCount = 0;
   let skippedCount = 0;
@@ -652,6 +656,15 @@ async function runScheduler(opts) {
     await stateStore.recordLockKeys(newLockKeys, win.bucketKey);
     await stateStore.insertExecutions(executions);
     await stateStore.insertRun(runSummary);
+  }
+
+  if (stateStore && typeof stateStore.pruneExpired === 'function') {
+    try {
+      const pruned = await stateStore.pruneExpired(now);
+      if (pruned && pruned.error) warnings.push('State retention cleanup failed: ' + pruned.error);
+    } catch (e) {
+      warnings.push('State retention cleanup failed: ' + e.message);
+    }
   }
 
   if (opts.webhookUrl) {

@@ -97,6 +97,47 @@ describe('schedulerEngine', () => {
     assert.equal(api.patches.length, 1);
   });
 
+  it('surfaces state index failures as run warnings and still runs the scheduler', async () => {
+    const api = createMockApi([{ id: 'p1', name: 'Staging' }], { p1: [] });
+    const stateStore = createMockStateStore();
+    stateStore.ensureIndexes = async function () {
+      return ['locks {"lockKey":1}: command createIndexes is not supported'];
+    };
+    const config = { dryRun: true, windowMinutes: 15, maxInstanceSize: 'M80' };
+    const res = await runScheduler({
+      api: api,
+      stateStore: stateStore,
+      config: config,
+      presets: {},
+      now: new Date('2026-12-10T08:05:00Z')
+    });
+    assert.ok(
+      res.warnings.some((w) => w.indexOf('State index setup failed: locks {"lockKey":1}') === 0),
+      'index failure must be visible in the run warnings'
+    );
+    assert.equal(stateStore.runs.length, 1, 'the run is still recorded');
+  });
+
+  it('prunes expired audit state after each run and reports pruning failures as warnings', async () => {
+    const api = createMockApi([{ id: 'p1', name: 'Staging' }], { p1: [] });
+    const stateStore = createMockStateStore();
+    let pruneCalls = 0;
+    stateStore.pruneExpired = async function () {
+      pruneCalls += 1;
+      return { error: 'deleteMany failed' };
+    };
+    const config = { dryRun: true, windowMinutes: 15, maxInstanceSize: 'M80' };
+    const res = await runScheduler({
+      api: api,
+      stateStore: stateStore,
+      config: config,
+      presets: {},
+      now: new Date('2026-12-10T08:05:00Z')
+    });
+    assert.equal(pruneCalls, 1);
+    assert.ok(res.warnings.includes('State retention cleanup failed: deleteMany failed'));
+  });
+
   it('respects dryRun mode without calling patchCluster', async () => {
     const api = createMockApi(
       [{ id: 'p1', name: 'Dev' }],
