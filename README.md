@@ -44,7 +44,7 @@ The installer will:
 
 1. Ask for your Cloud Provider (`AWS`, `AZURE`, or `GCP`) and show **only regions supported by both Atlas App Services and Atlas Free (M0)** (with an optional toggle for non-M0 regions offering nearest-M0 fallback or linking an existing cluster in the state project).
 2. Create (or reuse) the `atlas-scheduler` project + M0 `scheduler-state` cluster.
-3. Deploy `runScheduler`, `previewUpcomingEvents`, `getAuditHistory`, Values, Secrets, and the 15-minute Scheduled Trigger (starting safely in `dryRun: true`). Expired `sched_*` one-time tags are removed automatically (`autoCleanupOneTimeTags: true`).
+3. Deploy the 5 modular Atlas Functions (`runScheduler`, `evaluateAndApplyCluster`, `sendNotifications`, `previewUpcomingEvents`, `getAuditHistory`), Values, Secrets, and the 15-minute Scheduled Trigger (starting safely in `dryRun: true`). Expired `sched_*` one-time tags are removed automatically (`autoCleanupOneTimeTags: true`).
 4. Bulk-add the region's Atlas Functions outbound IPs to the runtime Service Account's API access list, and print them plus the official MongoDB documentation link ([Function Security Outbound IP Access](https://www.mongodb.com/docs/atlas/atlas-ui/triggers/functions/security)). If the add fails, the installer exits non-zero and prints a `curl` command to add them yourself.
 
 > **Important (IP Access List):** Atlas enables *"Require IP Access List for the Atlas Administration API"* by default. Never disable this setting or use `0.0.0.0/0` — add only the Atlas Functions outbound IPs shown during installation to your runtime Service Account's API Access List.

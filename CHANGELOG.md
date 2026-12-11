@@ -2,6 +2,11 @@
 
 All notable changes to **Atlas Scheduler** are documented in this file.
 
+## [1.0.5]
+### Changed
+- Refactored App Services deployment into **5 modular Atlas Functions**: `runScheduler` (orchestrator), `evaluateAndApplyCluster` (per-cluster worker), `sendNotifications` (webhook & daily digest worker), `previewUpcomingEvents` (read-only preview), and `getAuditHistory` (read-only audit query).
+- Each function bundles only the modules it needs (`getAuditHistory` ~13 KB, `sendNotifications` ~16 KB) and emits structured, secret-redacted logs (`safeLog`) without passing credentials or webhook URLs across function arguments.
+
 ## [1.0.4]
 ### Fixed
 - Function bundles exceeded App Services' 100,000-character source limit (`PUT .../functions` returned 400 during `npm run upgrade`). The build now strips full-line comments, blank lines, and indentation from bundled module source, bundles are about 87 KB, and `build-functions.mjs` fails the build if any bundle exceeds the limit.

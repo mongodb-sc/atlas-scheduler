@@ -4,6 +4,7 @@ const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const {
   runScheduler,
+  evaluateAndApplyCluster,
   previewUpcomingEvents,
   getAuditHistory
 } = require('../src/schedulerEngine');
@@ -512,5 +513,53 @@ describe('schedulerEngine', () => {
       now: nineAmIst
     });
     assert.equal(posted.length, 1);
+  });
+
+  it('delegates per-cluster execution and notifications to modular workers when injected', async () => {
+    const workerCalls = [];
+    const notifyCalls = [];
+    const api = {
+      listProjects: async () => [{ id: 'p1', name: 'Prod' }],
+      listClusters: async () => [
+        {
+          name: 'c1',
+          stateName: 'IDLE',
+          paused: false,
+          tags: [{ key: 'sched_up', value: 'DAILY 08.00@scale M20' }],
+          replicationSpecs: [
+            { regionConfigs: [{ providerName: 'AWS', regionName: 'AP_SOUTH_1', priority: 7, electableSpecs: { instanceSize: 'M10', nodeCount: 3 } }] }
+          ]
+        }
+      ],
+      patchCluster: async () => ({})
+    };
+    const stateStore = createMockStateStore();
+    const res = await runScheduler({
+      api,
+      stateStore,
+      webhookUrl: 'configured',
+      config: { dryRun: false, maxInstanceSize: 'M80', webhookMode: 'all' },
+      now: new Date('2026-12-11T08:02:00Z'),
+      clusterWorker: async (args) => {
+        workerCalls.push(args.cluster.name);
+        return await evaluateAndApplyCluster({
+          ...args,
+          win: {
+            windowStart: args.win.windowStart.toISOString(),
+            windowEnd: args.win.windowEnd.toISOString(),
+            windowMinutes: args.win.windowMinutes,
+            bucketKey: args.win.bucketKey
+          }
+        });
+      },
+      notificationWorker: async (args) => {
+        notifyCalls.push(args.type);
+        return { sent: true };
+      }
+    });
+    assert.deepEqual(workerCalls, ['c1']);
+    assert.deepEqual(notifyCalls, ['run_summary']);
+    assert.equal(res.actionsApplied, 1);
+    assert.equal(res.errorCount, 0);
   });
 });

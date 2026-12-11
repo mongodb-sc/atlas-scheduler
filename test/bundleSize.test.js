@@ -8,7 +8,8 @@ const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '..');
 const pkg = require('../package.json');
-const FUNCTIONS = ['runScheduler', 'previewUpcomingEvents', 'getAuditHistory'];
+const { RUNTIME_FUNCTIONS } = require('../src/provisioning');
+const FUNCTIONS = RUNTIME_FUNCTIONS;
 const MAX_CHARS = 100000; // App Services limit on function source length
 
 describe('built App Services function bundles', () => {

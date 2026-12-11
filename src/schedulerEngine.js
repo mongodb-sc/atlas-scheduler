@@ -196,93 +196,76 @@ function getFallbackStepDirection(scaleDirection, errorKind) {
   return 0;
 }
 
-async function runScheduler(opts) {
-  const config = mergeDefaults(opts.config);
-  if (opts.dryRunOverride !== undefined) {
-    config.dryRun = Boolean(opts.dryRunOverride);
-  }
-  const presets = opts.presets || {};
+async function evaluateAndApplyCluster(opts) {
   const api = opts.api;
-  const stateStore = opts.stateStore;
-  const now = opts.now || new Date();
-  const startedAt = new Date();
-  const runId = 'run_' + startedAt.getTime() + '_' + Math.floor(Math.random() * 10000);
-  const win = getEvaluationWindow(now, config.windowMinutes);
-  const deadlineMs = startedAt.getTime() + (config.maxRuntimeSeconds || 240) * 1000;
+  const config = mergeDefaults(opts.config);
+  const presets = opts.presets || {};
+  const proj = opts.proj;
+  const cluster = opts.cluster;
+  const rawWin = opts.win;
+  const win = {
+    windowStart: rawWin.windowStart instanceof Date ? rawWin.windowStart : new Date(rawWin.windowStart),
+    windowEnd: rawWin.windowEnd instanceof Date ? rawWin.windowEnd : new Date(rawWin.windowEnd),
+    windowMinutes: rawWin.windowMinutes,
+    bucketKey: rawWin.bucketKey
+  };
+  const runId = opts.runId;
+  const now = opts.now instanceof Date ? opts.now : (opts.now ? new Date(opts.now) : win.windowStart);
+  const lockSet = opts.lockSet || {};
+  const shouldCollectDigest = Boolean(opts.shouldCollectDigest);
+  const digestTarget = opts.digestTarget || null;
 
-  if (stateStore && typeof stateStore.ensureIndexes === 'function') {
-    await stateStore.ensureIndexes();
-  }
-
-  const existingLocks = stateStore ? await stateStore.getExistingLockKeys(win.bucketKey) : [];
-  const lockSet = {};
-  for (let i = 0; i < existingLocks.length; i++) lockSet[existingLocks[i]] = true;
-
-  const digestTarget =
-    opts.webhookUrl && config.webhookMode !== 'off' ? getDailyDigestTarget(win, config) : null;
-  const shouldCollectDigest = Boolean(digestTarget && !lockSet[digestTarget.lockKey]);
-  const digestEvents = [];
-
-  const projects = await api.listProjects();
   const executions = [];
   const newLockKeys = [];
   const warnings = [];
-  let clustersScanned = 0;
+  const digestEvents = [];
   let actionsApplied = 0;
   let dryRunCount = 0;
   let skippedCount = 0;
   let errorCount = 0;
 
-  for (let p = 0; p < projects.length; p++) {
-    if (Date.now() > deadlineMs) {
-      warnings.push('Soft runtime deadline reached; remaining projects deferred');
-      break;
+  const parsed = parseClusterTags(cluster.tags, presets);
+  for (let w = 0; w < parsed.warnings.length; w++) {
+    warnings.push(proj.name + '/' + cluster.name + ': ' + parsed.warnings[w]);
+  }
+  if (!parsed.enabled || parsed.rules.length === 0) {
+    return { executions, newLockKeys, warnings, digestEvents, actionsApplied, dryRunCount, skippedCount, errorCount };
+  }
+
+  if (shouldCollectDigest && isDedicatedCluster(cluster)) {
+    const upcoming = generateUpcomingEvents(
+      parsed.rules,
+      win.windowStart,
+      1,
+      parsed.timezone || config.defaultTimezone || 'UTC'
+    );
+    for (let u = 0; u < upcoming.length; u++) {
+      const ev = upcoming[u];
+      const built = isSearchScaleAction(ev.rule.action)
+        ? { summary: 'Scale Atlas Search deployment' }
+        : buildClusterPatch(cluster, ev.rule.action, presets);
+      digestEvents.push({
+        scheduledUtcMs: ev.timestampUtc.getTime(),
+        scheduledLocal: formatLocalTimestamp(ev.timestampUtc, digestTarget.timezone),
+        projectName: proj.name,
+        clusterName: cluster.name,
+        ruleName: ev.rule.name,
+        actionSummary: built.summary || ev.rule.action.type
+      });
     }
-    const proj = projects[p];
-    if (!shouldIncludeProject(proj.id, config)) continue;
+  }
 
-    let clusters = [];
-    try {
-      clusters = await api.listClusters(proj.id);
-    } catch (err) {
-      errorCount += 1;
-      warnings.push('Failed to list clusters for project ' + proj.name + ' (' + proj.id + '): ' + err.message);
-      continue;
-    }
+  return await evaluateAndApplyClusterRules({
+    api, config, presets, proj, cluster, win, now, runId, lockSet, parsed,
+    executions, newLockKeys, warnings, digestEvents, actionsApplied, dryRunCount, skippedCount, errorCount
+  });
+}
 
-    for (let c = 0; c < clusters.length; c++) {
-      const cluster = clusters[c];
-      if (!shouldIncludeCluster(cluster.name, config)) continue;
-      clustersScanned += 1;
+async function evaluateAndApplyClusterRules(ctx) {
+  const { api, config, presets, proj, cluster, win, now, runId, lockSet, parsed, executions, newLockKeys, warnings, digestEvents } = ctx;
+  let { actionsApplied, dryRunCount, skippedCount, errorCount } = ctx;
 
-      const parsed = parseClusterTags(cluster.tags, presets);
-      for (let w = 0; w < parsed.warnings.length; w++) {
-        warnings.push(proj.name + '/' + cluster.name + ': ' + parsed.warnings[w]);
-      }
-      if (!parsed.enabled || parsed.rules.length === 0) continue;
-
-      if (shouldCollectDigest && isDedicatedCluster(cluster)) {
-        const upcoming = generateUpcomingEvents(
-          parsed.rules,
-          win.windowStart,
-          1,
-          parsed.timezone || config.defaultTimezone || 'UTC'
-        );
-        for (let u = 0; u < upcoming.length; u++) {
-          const ev = upcoming[u];
-          const built = isSearchScaleAction(ev.rule.action)
-            ? { summary: 'Scale Atlas Search deployment' }
-            : buildClusterPatch(cluster, ev.rule.action, presets);
-          digestEvents.push({
-            scheduledUtcMs: ev.timestampUtc.getTime(),
-            scheduledLocal: formatLocalTimestamp(ev.timestampUtc, digestTarget.timezone),
-            projectName: proj.name,
-            clusterName: cluster.name,
-            ruleName: ev.rule.name,
-            actionSummary: built.summary || ev.rule.action.type
-          });
-        }
-      }
+  for (let _once = 0; _once < 1; _once++) {
 
       const effectiveDryRun = parsed.dryRun !== null ? parsed.dryRun : Boolean(config.dryRun);
 
@@ -534,6 +517,96 @@ async function runScheduler(opts) {
         executions.push(execRecord);
       }
     }
+  return { executions, newLockKeys, warnings, digestEvents, actionsApplied, dryRunCount, skippedCount, errorCount };
+}
+
+async function runScheduler(opts) {
+  const config = mergeDefaults(opts.config);
+  if (opts.dryRunOverride !== undefined) {
+    config.dryRun = Boolean(opts.dryRunOverride);
+  }
+  const presets = opts.presets || {};
+  const api = opts.api;
+  const stateStore = opts.stateStore;
+  const now = opts.now || new Date();
+  const startedAt = new Date();
+  const runId = 'run_' + startedAt.getTime() + '_' + Math.floor(Math.random() * 10000);
+  const win = getEvaluationWindow(now, config.windowMinutes);
+  const deadlineMs = startedAt.getTime() + (config.maxRuntimeSeconds || 240) * 1000;
+
+  if (stateStore && typeof stateStore.ensureIndexes === 'function') {
+    await stateStore.ensureIndexes();
+  }
+
+  const existingLocks = stateStore ? await stateStore.getExistingLockKeys(win.bucketKey) : [];
+  const lockSet = {};
+  for (let i = 0; i < existingLocks.length; i++) lockSet[existingLocks[i]] = true;
+
+  const digestTarget =
+    opts.webhookUrl && config.webhookMode !== 'off' ? getDailyDigestTarget(win, config) : null;
+  const shouldCollectDigest = Boolean(digestTarget && !lockSet[digestTarget.lockKey]);
+  const digestEvents = [];
+
+  const projects = await api.listProjects();
+  const executions = [];
+  const newLockKeys = [];
+  const warnings = [];
+  let clustersScanned = 0;
+  let actionsApplied = 0;
+  let dryRunCount = 0;
+  let skippedCount = 0;
+  let errorCount = 0;
+
+  for (let p = 0; p < projects.length; p++) {
+    if (Date.now() > deadlineMs) {
+      warnings.push('Soft runtime deadline reached; remaining projects deferred');
+      break;
+    }
+    const proj = projects[p];
+    if (!shouldIncludeProject(proj.id, config)) continue;
+
+    let clusters = [];
+    try {
+      clusters = await api.listClusters(proj.id);
+    } catch (err) {
+      errorCount += 1;
+      warnings.push('Failed to list clusters for project ' + proj.name + ' (' + proj.id + '): ' + err.message);
+      continue;
+    }
+
+    for (let c = 0; c < clusters.length; c++) {
+      const cluster = clusters[c];
+      if (!shouldIncludeCluster(cluster.name, config)) continue;
+      clustersScanned += 1;
+
+      const clusterWorker = opts.clusterWorker || evaluateAndApplyCluster;
+      const cRes = await clusterWorker({
+        api: api,
+        config: config,
+        presets: presets,
+        proj: proj,
+        cluster: cluster,
+        win: win,
+        now: now,
+        runId: runId,
+        lockSet: lockSet,
+        shouldCollectDigest: shouldCollectDigest,
+        digestTarget: digestTarget
+      });
+      if (cRes) {
+        for (let i = 0; i < (cRes.executions || []).length; i++) executions.push(cRes.executions[i]);
+        for (let i = 0; i < (cRes.newLockKeys || []).length; i++) {
+          newLockKeys.push(cRes.newLockKeys[i]);
+          lockSet[cRes.newLockKeys[i]] = true;
+        }
+        for (let i = 0; i < (cRes.warnings || []).length; i++) warnings.push(cRes.warnings[i]);
+        for (let i = 0; i < (cRes.digestEvents || []).length; i++) digestEvents.push(cRes.digestEvents[i]);
+        actionsApplied += cRes.actionsApplied || 0;
+        dryRunCount += cRes.dryRunCount || 0;
+        skippedCount += cRes.skippedCount || 0;
+        errorCount += cRes.errorCount || 0;
+      }
+    }
   }
 
   const finishedAt = new Date();
@@ -556,7 +629,10 @@ async function runScheduler(opts) {
   if (shouldCollectDigest) {
     digestEvents.sort(function (a, b) { return a.scheduledUtcMs - b.scheduledUtcMs; });
     try {
-      const digestRes = await sendDailyDigestNotification({
+      const notifyDigest = opts.notificationWorker
+        ? function (p) { return opts.notificationWorker({ type: "daily_digest", payload: p }); }
+        : sendDailyDigestNotification;
+      const digestRes = await notifyDigest({
         webhookUrl: opts.webhookUrl,
         webhookChannel: config.webhookChannel,
         timezone: digestTarget.timezone,
@@ -580,7 +656,10 @@ async function runScheduler(opts) {
 
   if (opts.webhookUrl) {
     try {
-      await sendWebhookNotification({
+      const notifyRun = opts.notificationWorker
+        ? function (p) { return opts.notificationWorker({ type: "run_summary", payload: p }); }
+        : sendWebhookNotification;
+      await notifyRun({
         webhookUrl: opts.webhookUrl,
         webhookMode: config.webhookMode,
         webhookChannel: config.webhookChannel,
@@ -700,6 +779,7 @@ async function getAuditHistory(opts) {
 
 module.exports = {
   runScheduler: runScheduler,
+  evaluateAndApplyCluster: evaluateAndApplyCluster,
   previewUpcomingEvents: previewUpcomingEvents,
   getAuditHistory: getAuditHistory
 };

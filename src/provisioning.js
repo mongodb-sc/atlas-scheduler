@@ -12,7 +12,13 @@ const TRIGGER_NAME = 'atlasTagSchedulerTrigger';
 const TRIGGER_SCHEDULE = '*/15 * * * *';
 const RUNTIME_SA_NAME = 'atlas-scheduler-runtime';
 const RUNTIME_SA_SECRET_HOURS = 8760;
-const RUNTIME_FUNCTIONS = ['runScheduler', 'previewUpcomingEvents', 'getAuditHistory'];
+const RUNTIME_FUNCTIONS = [
+  'runScheduler',
+  'evaluateAndApplyCluster',
+  'sendNotifications',
+  'previewUpcomingEvents',
+  'getAuditHistory'
+];
 
 /**
  * Reads the bundle version stamped into a built function by scripts/build-functions.mjs.
