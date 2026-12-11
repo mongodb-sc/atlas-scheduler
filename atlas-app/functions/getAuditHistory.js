@@ -1691,6 +1691,37 @@ function shouldIncludeCluster(clusterName, config) {
   return true;
 }
 
+function classifyTierPatchError(msg) {
+  const s = String(msg || '');
+  if (/out_of_capacity|insufficient[_\s]capacity|\bcapacity\b|no[_\s]available[_\s]hosts/i.test(s)) {
+    return 'capacity';
+  }
+  if (/instance[_\s]?size|invalid[_\s]tier|not[_\s]available[_\s]in|unsupported[_\s]in[_\s]region|invalid_enum_value/i.test(s)) {
+    return 'invalid_tier';
+  }
+  return 'other';
+}
+
+function stepActionForFallback(action, step) {
+  const next = Object.assign({}, action);
+  if (next.tierDelta) next.tierDelta += step;
+  if (next.analyticsTierDelta) next.analyticsTierDelta += step;
+  return next;
+}
+
+function canFallbackRelativeScale(action, errorKind) {
+  if (!action || action.type !== 'scale') return 0;
+  const delta = action.tierDelta || action.analyticsTierDelta || 0;
+  if (!delta) return 0;
+  if (delta > 0 && (errorKind === 'capacity' || errorKind === 'invalid_tier')) {
+    return 1; // Scale up: step to next higher tier on capacity or invalid tier
+  }
+  if (delta < 0 && errorKind === 'invalid_tier') {
+    return -1; // Scale down: step to next lower tier ONLY on invalid tier (never on capacity)
+  }
+  return 0;
+}
+
 async function runScheduler(opts) {
   const config = mergeDefaults(opts.config);
   if (opts.dryRunOverride !== undefined) {
@@ -1831,11 +1862,50 @@ async function runScheduler(opts) {
         }
 
         try {
-          await api.patchCluster(proj.id, cluster.name, built.patch);
-          execRecord.status = 'applied';
-          actionsApplied += 1;
-          newLockKeys.push(lockKey);
-          lockSet[lockKey] = true;
+          let activeAction = rule.action;
+          let activeBuilt = built;
+          const fallbackAttempts = [];
+          const maxAttempts = 15;
+
+          for (let attempt = 0; attempt < maxAttempts; attempt++) {
+            try {
+              await api.patchCluster(proj.id, cluster.name, activeBuilt.patch);
+              execRecord.actionSummary = activeBuilt.summary;
+              execRecord.patchPayload = redactSecrets(activeBuilt.patch);
+              execRecord.diff = redactSecrets(activeBuilt.diff);
+              if (fallbackAttempts.length > 0) execRecord.fallbackAttempts = fallbackAttempts;
+              execRecord.status = 'applied';
+              actionsApplied += 1;
+              newLockKeys.push(lockKey);
+              lockSet[lockKey] = true;
+              break;
+            } catch (err) {
+              const errKind = classifyTierPatchError(err.message);
+              const stepDir = canFallbackRelativeScale(activeAction, errKind);
+              if (!stepDir) {
+                if (fallbackAttempts.length > 0) execRecord.fallbackAttempts = fallbackAttempts;
+                throw err;
+              }
+              fallbackAttempts.push({
+                summary: activeBuilt.summary,
+                reason: errKind,
+                error: err.message
+              });
+              const nextAction = stepActionForFallback(activeAction, stepDir);
+              const nextPolicy = validateActionAgainstPolicy(nextAction, config, cluster);
+              if (!nextPolicy.allowed) {
+                execRecord.fallbackAttempts = fallbackAttempts;
+                throw new Error(err.message + ' (fallback stopped by policy: ' + nextPolicy.reason + ')');
+              }
+              const nextBuilt = buildClusterPatch(cluster, nextAction);
+              if (nextBuilt.isNoOp || JSON.stringify(nextBuilt.patch) === JSON.stringify(activeBuilt.patch)) {
+                execRecord.fallbackAttempts = fallbackAttempts;
+                throw new Error(err.message + ' (no further tier available on ladder)');
+              }
+              activeAction = nextAction;
+              activeBuilt = nextBuilt;
+            }
+          }
         } catch (err) {
           execRecord.status = 'error';
           execRecord.errorMessage = err.message;
