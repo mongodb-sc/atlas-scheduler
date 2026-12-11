@@ -2,6 +2,13 @@
 
 All notable changes to **Atlas Scheduler** are documented in this file.
 
+## [1.0.9]
+### Fixed
+- Removed `createIndex` calls: Atlas App Services Functions reject them (`command createIndexes is not supported`), so every run logged five index warnings.
+- Lock uniqueness no longer depends on an index: lock documents use `_id = lockKey`, which MongoDB enforces natively.
+### Changed
+- Retention is enforced by each run through `pruneExpired`. TTL indexes on `runs`, `executions`, and `locks` remain optional for operators.
+
 ## [1.0.8]
 ### Fixed
 - State indexes were never created: `ensureIndexes()` swallowed every error. It now returns each failure, and `runScheduler` reports them as run warnings (`State index setup failed: ...`).

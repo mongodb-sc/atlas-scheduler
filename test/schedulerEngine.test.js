@@ -17,7 +17,6 @@ function createMockStateStore() {
     runs: runs,
     executions: executions,
     locks: locks,
-    ensureIndexes: async function () {},
     getExistingLockKeys: async function (bucketKey) {
       return Object.keys(locks).filter(function (k) { return locks[k] === bucketKey; });
     },
@@ -95,27 +94,6 @@ describe('schedulerEngine', () => {
     const res2 = await runScheduler({ api: api, stateStore: stateStore, config: config, presets: {}, now: now });
     assert.equal(res2.actionsApplied, 0);
     assert.equal(api.patches.length, 1);
-  });
-
-  it('surfaces state index failures as run warnings and still runs the scheduler', async () => {
-    const api = createMockApi([{ id: 'p1', name: 'Staging' }], { p1: [] });
-    const stateStore = createMockStateStore();
-    stateStore.ensureIndexes = async function () {
-      return ['locks {"lockKey":1}: command createIndexes is not supported'];
-    };
-    const config = { dryRun: true, windowMinutes: 15, maxInstanceSize: 'M80' };
-    const res = await runScheduler({
-      api: api,
-      stateStore: stateStore,
-      config: config,
-      presets: {},
-      now: new Date('2026-12-10T08:05:00Z')
-    });
-    assert.ok(
-      res.warnings.some((w) => w.indexOf('State index setup failed: locks {"lockKey":1}') === 0),
-      'index failure must be visible in the run warnings'
-    );
-    assert.equal(stateStore.runs.length, 1, 'the run is still recorded');
   });
 
   it('prunes expired audit state after each run and reports pruning failures as warnings', async () => {

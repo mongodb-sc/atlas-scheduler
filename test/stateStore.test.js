@@ -4,17 +4,17 @@ const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const { createStateStore } = require('../src/stateStore');
 
-function fakeService({ failCreateIndex = false, failDeleteMany = false } = {}) {
-  const indexes = [];
+function fakeService({ failDeleteMany = false, failInsertMany = false } = {}) {
   const deletes = [];
+  const inserts = [];
   const collections = {};
   function col(name) {
     if (!collections[name]) {
       collections[name] = {
-        createIndex: async function (keys, options) {
-          if (failCreateIndex) throw new Error('command createIndexes is not supported');
-          indexes.push({ collection: name, keys: keys, options: options || {} });
-          return 'ok';
+        insertMany: async function (docs, options) {
+          if (failInsertMany) throw new Error('E11000 duplicate key error');
+          inserts.push({ collection: name, docs: docs, options: options || {} });
+          return { insertedCount: docs.length };
         },
         deleteMany: async function (filter) {
           if (failDeleteMany) throw new Error('deleteMany failed');
@@ -26,34 +26,29 @@ function fakeService({ failCreateIndex = false, failDeleteMany = false } = {}) {
     return collections[name];
   }
   return {
-    indexes: indexes,
     deletes: deletes,
+    inserts: inserts,
     service: { db: function () { return { collection: col }; } }
   };
 }
 
-describe('stateStore.ensureIndexes', () => {
-  it('creates the TTL and unique lockKey indexes and returns no errors', async () => {
+describe('stateStore.recordLockKeys', () => {
+  it('stores each lockKey as _id so the built-in _id index enforces uniqueness', async () => {
     const f = fakeService();
     const store = createStateStore(f.service, 'atlas_scheduler', 90);
-    const errors = await store.ensureIndexes();
-    assert.deepEqual(errors, []);
-    const ttlRuns = f.indexes.find((i) => i.collection === 'runs');
-    assert.deepEqual(ttlRuns.keys, { startedAt: 1 });
-    assert.equal(ttlRuns.options.expireAfterSeconds, 90 * 86400);
-    const uniqueLock = f.indexes.find((i) => i.collection === 'locks' && i.keys.lockKey);
-    assert.equal(uniqueLock.options.unique, true, 'lockKey must be a unique index');
-    const lockTtl = f.indexes.find((i) => i.collection === 'locks' && i.keys.createdAt);
-    assert.equal(lockTtl.options.expireAfterSeconds, 7 * 86400);
+    await store.recordLockKeys(['p1:c1:r1:2026-12-11T12:00'], '2026-12-11T12:00');
+    assert.equal(f.inserts.length, 1);
+    assert.equal(f.inserts[0].collection, 'locks');
+    const doc = f.inserts[0].docs[0];
+    assert.equal(doc._id, 'p1:c1:r1:2026-12-11T12:00');
+    assert.equal(doc.lockKey, 'p1:c1:r1:2026-12-11T12:00');
+    assert.equal(doc.bucketKey, '2026-12-11T12:00');
   });
 
-  it('returns index failures instead of swallowing them', async () => {
-    const f = fakeService({ failCreateIndex: true });
+  it('tolerates duplicate-key errors from concurrent runs', async () => {
+    const f = fakeService({ failInsertMany: true });
     const store = createStateStore(f.service, 'atlas_scheduler', 90);
-    const errors = await store.ensureIndexes();
-    assert.equal(errors.length, 5, 'every index failure is reported');
-    assert.match(errors[0], /runs \{"startedAt":1\}: command createIndexes is not supported/);
-    assert.ok(errors.some((e) => /locks \{"lockKey":1\}/.test(e)));
+    await assert.doesNotReject(store.recordLockKeys(['k'], 'b'));
   });
 });
 
@@ -66,6 +61,8 @@ describe('stateStore.pruneExpired', () => {
     assert.deepEqual(res, { runs: 2, executions: 2, locks: 2 });
     const runsDel = f.deletes.find((d) => d.collection === 'runs');
     assert.equal(runsDel.filter.startedAt.$lt.getTime(), now.getTime() - 90 * 86400000);
+    const execDel = f.deletes.find((d) => d.collection === 'executions');
+    assert.equal(execDel.filter.timestamp.$lt.getTime(), now.getTime() - 90 * 86400000);
     const locksDel = f.deletes.find((d) => d.collection === 'locks');
     assert.equal(locksDel.filter.createdAt.$lt.getTime(), now.getTime() - 7 * 86400000);
   });
@@ -82,7 +79,7 @@ describe('stateStore without a linked cluster', () => {
   it('is a no-op that returns empty results', async () => {
     const store = createStateStore(null, 'atlas_scheduler', 90);
     assert.equal(store.enabled, false);
-    assert.deepEqual(await store.ensureIndexes(), []);
     assert.deepEqual(await store.pruneExpired(new Date()), { runs: 0, executions: 0, locks: 0 });
+    assert.deepEqual(await store.getExistingLockKeys('b'), []);
   });
 });

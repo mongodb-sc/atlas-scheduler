@@ -127,10 +127,10 @@ Format: `<when>@<action>`
 ---
 
 ## 7. State & Audit Database Schema (`atlas_scheduler` on Linked M0)
-With automatic TTL indexes to stay well within M0's 512 MB cap:
-- **`runs`** (TTL: 90 days): Trigger run summaries (`runId`, `startedAt`, `finishedAt`, `windowStart`, `windowEnd`, `dryRun`, counts).
-- **`executions`** (TTL: 90 days): Per-cluster action audit records (`runId`, `timestamp`, `projectId`, `projectName`, `clusterName`, `ruleName`, `source`, `scheduleType`, `actionSummary`, `patchPayload`, `previousState`, `status`, `errorMessage`, `durationMs`).
-- **`locks`** (TTL: 7 days): Idempotency keys `(projectId, clusterName, ruleKey, scheduledBucket)`.
+With retention pruned by every run (`pruneExpired`) to stay well within M0's 512 MB cap:
+- **`runs`** (retention: 90 days): Trigger run summaries (`runId`, `startedAt`, `finishedAt`, `windowStart`, `windowEnd`, `dryRun`, counts).
+- **`executions`** (retention: 90 days): Per-cluster action audit records (`runId`, `timestamp`, `projectId`, `projectName`, `clusterName`, `ruleName`, `source`, `scheduleType`, `actionSummary`, `patchPayload`, `previousState`, `status`, `errorMessage`, `durationMs`).
+- **`locks`** (retention: 7 days; `_id` is the lock key, so its built-in index enforces uniqueness): Idempotency keys `(projectId, clusterName, ruleKey, scheduledBucket)`.
 
 ---
 
@@ -180,7 +180,7 @@ Customers must be able to upgrade cleanly without recreating their project, stat
    - Reads existing `SCHEDULER_CONFIG` keys and Secrets, prompts only for newly introduced settings missing from previous installs (such as `defaultTimezone` or `WEBHOOK_URL`), and merges new keys non-destructively so customer-set keys always win.
    - **Never overwrites** existing Atlas Secrets (`ATLAS_CLIENT_ID`, `ATLAS_CLIENT_SECRET`, `ATLAS_PUBLIC_KEY`, `ATLAS_PRIVATE_KEY`, `WEBHOOK_URL`), existing `SCHEDULER_CONFIG` keys, `SCHEDULER_PRESETS`, the linked M0 state cluster, or existing Scheduled Trigger cadence/state.
    - Deploys the draft atomically (`POST .../drafts/{draftId}/deployment`) and updates `SCHEDULER_VERSION`.
-4. **Idempotent State Migrations:** `ensureIndexes()` and any schema migrations in `atlas_scheduler` run idempotently on upgrade/startup without dropping or modifying existing audit documents (`runs`, `executions`, `locks`).
+4. **State Compatibility:** Upgrades never drop or modify existing audit documents (`runs`, `executions`, `locks`). The scheduler creates no indexes, because App Services Functions cannot; lock uniqueness comes from `_id` and retention from `pruneExpired()`.
 5. **Backward-Compatible Tag Grammar:** New versions remain backward-compatible with v1 cluster tags (emitting deprecation warnings in `previewUpcomingEvents` if any syntax is ever superseded).
 6. **Rollback Path:** Customers can roll back either via **Atlas Triggers Deployment History** or by checking out the previous git tag (`git checkout v1.x.x`) and running `npm run upgrade`.
 

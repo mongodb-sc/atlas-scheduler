@@ -12,7 +12,7 @@ A 100% serverless, tag-driven **MongoDB Atlas cluster scheduler** running exclus
 - **Pause, Resume, Scale & Arbitrary `PATCH`:** Supports tier scaling (`M10` ↔ `M80`), disk/IOPS, electable/RO/analytics nodes, auto-scaling bounds, and safe dot-path cluster parameters.
 - **Repeatable & One-Time Schedules:** `DAILY`, day-of-week (`MON-FRI`, `SAT+SUN`), day-of-month (`DOM 1+15`), and `ONCE YYYY-MM-DD HH.MM` with a pure-JS DST-aware timezone engine.
 - **7-Day Upcoming Events Preview:** Run `previewUpcomingEvents()` directly from the Atlas UI Function Console to inspect upcoming events, diffs, and warnings.
-- **M0 Audit & Idempotency State:** Auto-provisions a free M0 cluster in a dedicated `atlas-scheduler` project to store `runs`, `executions`, and `locks` (with 90-day TTL indexes).
+- **M0 Audit & Idempotency State:** Auto-provisions a free M0 cluster in a dedicated `atlas-scheduler` project to store `runs`, `executions`, and `locks` (with 90-day retention enforced by each run).
 - **Enterprise Security Guardrails:** Starts in `dryRun: true`, enforces `protectedTags` (e.g., `environment: production`), blocks destructive `patch` fields by default, and enforces `maxInstanceSize` / `maxDiskSizeGB` spend caps.
 - **Multi-Channel Notifications & Daily 9 AM Digest:** Supports Slack, Google Chat (Google Space), Microsoft Teams, Discord, and generic HTTPS webhooks, plus a daily 9 AM (in `defaultTimezone`) summary of all events scheduled for the next 24 hours.
 

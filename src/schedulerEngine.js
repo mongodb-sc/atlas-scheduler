@@ -534,11 +534,6 @@ async function runScheduler(opts) {
   const win = getEvaluationWindow(now, config.windowMinutes);
   const deadlineMs = startedAt.getTime() + (config.maxRuntimeSeconds || 240) * 1000;
 
-  let stateSetupErrors = [];
-  if (stateStore && typeof stateStore.ensureIndexes === 'function') {
-    stateSetupErrors = (await stateStore.ensureIndexes()) || [];
-  }
-
   const existingLocks = stateStore ? await stateStore.getExistingLockKeys(win.bucketKey) : [];
   const lockSet = {};
   for (let i = 0; i < existingLocks.length; i++) lockSet[existingLocks[i]] = true;
@@ -553,9 +548,6 @@ async function runScheduler(opts) {
   const newLockKeys = [];
   const warnings = [];
   let clustersScanned = 0;
-  for (let se = 0; se < stateSetupErrors.length; se++) {
-    warnings.push('State index setup failed: ' + stateSetupErrors[se]);
-  }
   let actionsApplied = 0;
   let dryRunCount = 0;
   let skippedCount = 0;
