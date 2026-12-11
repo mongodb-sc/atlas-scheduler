@@ -3,11 +3,15 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { PassThrough, Writable } = require('node:stream');
-const { createPrompter } = require('../src/prompt');
+const { createPrompter, MASK_CHAR } = require('../src/prompt');
 
 function makeTty() {
   const input = new PassThrough();
   input.isTTY = true;
+  input.isRaw = false;
+  input.setRawMode = (on) => {
+    input.isRaw = on;
+  };
   let captured = '';
   const output = new Writable({
     write(chunk, encoding, callback) {
@@ -17,6 +21,10 @@ function makeTty() {
   });
   output.isTTY = true;
   return { input, output, text: () => captured };
+}
+
+function countMasks(text) {
+  return text.split(MASK_CHAR).length - 1;
 }
 
 test('ask echoes what is typed (visible prompt)', async () => {
@@ -29,14 +37,61 @@ test('ask echoes what is typed (visible prompt)', async () => {
   prompter.close();
 });
 
-test('askSecret returns the typed value but never echoes it to the terminal', async () => {
+test('askSecret shows one mask per typed character and never the value', async () => {
   const tty = makeTty();
   const prompter = createPrompter({ input: tty.input, output: tty.output });
   const pending = prompter.askSecret('Private key: ');
-  tty.input.write('super-secret-value-123\n');
-  assert.equal(await pending, 'super-secret-value-123');
+  tty.input.write('abcdef\n');
+  assert.equal(await pending, 'abcdef');
   assert.match(tty.text(), /Private key: /);
-  assert.doesNotMatch(tty.text(), /super-secret-value-123/);
+  assert.equal(countMasks(tty.text()), 6, 'one mask per typed character');
+  assert.doesNotMatch(tty.text(), /abcdef/);
+  prompter.close();
+});
+
+test('askSecret shows masks for pasted text so the user sees it registered', async () => {
+  const tty = makeTty();
+  const prompter = createPrompter({ input: tty.input, output: tty.output });
+  const pending = prompter.askSecret('Webhook URL: ');
+  const url = 'https://chat.example.invalid/v1/spaces/X?key=abc&token=def';
+  tty.input.write(`${url}\r`);
+  assert.equal(await pending, url);
+  assert.equal(countMasks(tty.text()), url.length);
+  assert.doesNotMatch(tty.text(), /token=def/);
+  prompter.close();
+});
+
+test('askSecret backspace removes the last character and the mask', async () => {
+  const tty = makeTty();
+  const prompter = createPrompter({ input: tty.input, output: tty.output });
+  const pending = prompter.askSecret('Secret: ');
+  tty.input.write('abc');
+  tty.input.write('\u007f'); // backspace
+  tty.input.write('d\r');
+  assert.equal(await pending, 'abd');
+  assert.match(tty.text(), /\u0008 \u0008/, 'backspace erases the previous mask on screen');
+  assert.doesNotMatch(tty.text(), /abc|abd/);
+  prompter.close();
+});
+
+test('askSecret ignores arrow-key escape sequences', async () => {
+  const tty = makeTty();
+  const prompter = createPrompter({ input: tty.input, output: tty.output });
+  const pending = prompter.askSecret('Secret: ');
+  tty.input.write('ab\u001b[Dc\r');
+  assert.equal(await pending, 'abc');
+  assert.equal(countMasks(tty.text()), 3);
+  prompter.close();
+});
+
+test('askSecret rejects on Ctrl+C and restores the terminal mode', async () => {
+  const tty = makeTty();
+  const prompter = createPrompter({ input: tty.input, output: tty.output });
+  const pending = prompter.askSecret('Secret: ');
+  assert.equal(tty.input.isRaw, true, 'raw mode is enabled while reading');
+  tty.input.write('ab\u0003');
+  await assert.rejects(pending, /cancelled/);
+  assert.equal(tty.input.isRaw, false, 'raw mode restored after cancel');
   prompter.close();
 });
 
