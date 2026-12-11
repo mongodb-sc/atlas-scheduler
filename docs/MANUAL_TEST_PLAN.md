@@ -13,12 +13,12 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 41 |
-| Passed | 6 |
+| Passed | 7 |
 | Failed | 0 |
 | In progress | 0 |
 | Blocked / N/A | 0 |
 | Not started | 36 |
-| **Coverage** | **6 / 41 (15%)** (`T05` verified via API, UI spot-check optional) |
+| **Coverage** | **7 / 41 (17%)** (`T08` partial) |
 
 ---
 
@@ -34,8 +34,8 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T04` | P0 | 1 — Install | Run `npm run install:atlas` (M0-filtered region, OAuth2 `[1]`, timezone, webhook, outbound IPs) | Pass | Fresh install after restart (user ran it). Project `atlas-scheduler` (`6b1be2a728fdc80003fad9b7`), M0 `scheduler-state` IDLE, Triggers app `6b1be2db95790ed3a60d04a5` (IN-MB, aws-ap-south-1) |
 | `T05` | P0 | 1 — Install | Verify Atlas resources: project, M0 `scheduler-state`, 5 functions, Values, Secrets, `*/15` trigger | Pass | Verified via App Services API: 5 functions; `runScheduler` bundle stamp 1.0.7 with 91,129 chars; values incl. `SCHEDULER_CONFIG` (dryRun true, windowMinutes 15, Asia_Kolkata, digest 9, cleanup on, google_chat) and `SCHEDULER_PRESETS`/`SCHEDULER_VERSION`; secrets `ATLAS_CLIENT_ID`, `ATLAS_CLIENT_SECRET`, `WEBHOOK_URL`; trigger `atlasTagSchedulerTrigger` `*/15 * * * *` enabled |
 | `T06` | P0 | 1 — Install | Least-privilege RBAC: grant `Project Cluster Manager` on `scheduler-e2e-test` only | Pass | SA `atlas-scheduler-runtime`: `ORG_READ_ONLY` org-wide, `GROUP_CLUSTER_MANAGER` only on `scheduler-e2e-test`. Zero SAs on the 6 excluded projects |
-| `T07` | P0 | 1 — Install | Org discovery & scope filters (`previewUpcomingEvents` lists `test-m10`, excludes `atlas-scheduler`, no 403) | Not started | Pending: run `previewUpcomingEvents({ days: 7 })` in the Atlas UI Function Console (App API path for function runs returned 404) |
-| `T08` | P0 | 1 — Install | Secret redaction: zero API keys, OAuth tokens, or webhook URLs in logs or M0 docs | Not started | — |
+| `T07` | P0 | 1 — Install | Org discovery & scope filters (`previewUpcomingEvents` lists `test-m10`, excludes `atlas-scheduler`, no 403) | Pass | `previewUpcomingEvents({days:7})` run in Atlas UI: `clustersScanned` 3 (= DemoEnv Cluster0, Prithvi Demo Cluster0 M0, `test-m10`). `scheduler-state` excluded. 0 events, 0 warnings (no `sched_*` tags yet). 4.3s |
+| `T08` | P0 | 1 — Install | Secret redaction: zero API keys, OAuth tokens, or webhook URLs in logs or M0 docs | Partial Pass | Preview logs contain only fn/event/data, no keys or URLs. `runScheduler` logs and `atlas_scheduler` docs still to check |
 | `T09` | P0 | 2 — Dry Run | Global `dryRun: true`: preview diff + `runScheduler` writes `dry_run` audit, cluster untouched | Not started | — |
 | `T10` | P1 | 2 — Dry Run | Per-cluster `sched_dry_run` (`true`/`false`) & `sched_enabled = false` kill-switch | Not started | — |
 | `T11` | P1 | 2 — Dry Run | `getAuditHistory` filters (`days`, `projectId`, `clusterName`, `status`) & M0 TTL indexes | Not started | — |
@@ -339,6 +339,7 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-11 17:28 | `T07`, `T08` | Pass / Partial | Atlas UI preview: `clustersScanned` 3, `scheduler-state` excluded, 0 events, 0 warnings. Preview logs clean |
 | 2026-12-11 17:40 | `T04`, `T05`, `T06` | Pass | Fresh install (user ran it). Verified read-only: Atlas resources, App Services functions (bundle 1.0.7), values, secrets, `*/15` trigger, and SA scope. Secret values can't be read back, so the `WEBHOOK_URL` content is unverified |
 | 2026-12-11 17:30 | `T01` | Pass | `atlas-scheduler` project deleted (approved). Org projects now: DemoEnv, Paytm Demo, Prithvi Demo, Temp, Test, scheduler-e2e-test, temp1 |
 | 2026-12-11 17:25 | `T01`, `T03` | Restart | Pushed `3b012ac` to `origin/main`. T03 re-passed (100/100). Deleted M0 `scheduler-state` (DELETING) and old runtime SA (approved) |
