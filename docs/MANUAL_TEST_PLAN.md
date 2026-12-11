@@ -13,13 +13,13 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 41 |
-| Passed | 12 |
+| Passed | 13 |
 | Partial Pass | 2 (`T10`, `T34`) |
 | Failed | 0 |
 | In progress | 0 |
 | Blocked / N/A | 0 |
-| Not started | 27 |
-| **Coverage** | **12 / 41 passed (29%), 2 partial (34% exercised)** |
+| Not started | 26 |
+| **Coverage** | **13 / 41 passed (32%), 2 partial (37% exercised)** |
 
 ---
 
@@ -44,7 +44,7 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T13` | P2 | 3 — Grammar | All schedule types (`DAILY`, `MON-FRI`, `SAT+SUN`, `DOM`, `ONCE` + trailing TZ) in preview | Pass | Live `previewUpcomingEvents({ days: 30 })` on 1.0.10 (`<action>@<schedule>` syntax): 62 events, 0 warnings — `DAILY` 23:00 IST, `MON-FRI` 08:00 IST, `SAT+SUN` 10:00 IST (`isCurrentlyNoOp: true`), `DOM 1` 2027-01-01 06:30 IST, `ONCE` 2026-12-20 09:00 IST. Temporary `sched_t13_*` tags removed |
 | `T14` | P2 | 3 — Grammar | Precedence: `ONCE` overrides recurring; inline tag overrides `sched_preset` | Not started | — |
 | `T15` | P2 | 3 — Grammar | Named profile presets (`sched_preset` referencing `SCHEDULER_PRESETS`) | Not started | — |
-| `T16` | P2 | 3 — Grammar | `sched_snooze_until` temporarily pauses scheduled mutations on a cluster | Not started | — |
+| `T16` | P2 | 3 — Grammar | `sched_snooze_until` temporarily pauses scheduled mutations on a cluster | Pass | `sched_snooze_until = 2026-12-13 00.00` (Asia_Kolkata) on `test-m10`: `previewUpcomingEvents({ days: 2 })` flagged both Dec 11 and Dec 12 23:00 IST events with `"Cluster snoozed until 2026-12-12T18:30:00.000Z"`. Tag removed |
 | `T17` | P2 | 3 — Grammar | Org-wide `blackoutWindows` in `SCHEDULER_CONFIG` suppresses mutations during window | Not started | — |
 | `T18` | P1 | 4 — Scaling | Live explicit scale up (`M10` → `M20`) & idempotency lock (2nd run in same bucket = 0 actions) | Not started | — |
 | `T19` | P1 | 4 — Scaling | Live relative scale (`scale +1` / `scale -1` / `scale down 1`) & scale back to `M10` | Not started | — |
