@@ -110,6 +110,7 @@ describe('patchBuilder', () => {
     assert.equal(compute.enabled, false);
     assert.equal(compute.scaleDownEnabled, false);
     assert.equal(compute.minInstanceSize, undefined, 'Atlas rejects minInstanceSize while scale down is disabled');
+    assert.equal(compute.maxInstanceSize, undefined, 'Atlas rejects maxInstanceSize while auto-scaling is disabled');
   });
 
   it('detects no-op when scale matches current cluster tier', () => {

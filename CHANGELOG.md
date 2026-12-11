@@ -2,6 +2,10 @@
 
 All notable changes to **Atlas Scheduler** are documented in this file.
 
+## [1.0.16]
+### Fixed
+- `scale ...;autoscale off` still failed in Atlas after 1.0.15, with `Compute auto-scaling max instance size must be unset when auto-scaling is disabled`. Disabling compute auto-scaling now also removes `maxInstanceSize` from the patch.
+
 ## [1.0.15]
 ### Fixed
 - `scale ...;autoscale off` still failed in Atlas after 1.0.14, with `Compute auto-scaling min instance size must be unset when scale down is disabled`. Disabling compute auto-scaling now also removes `minInstanceSize` from the patch.
