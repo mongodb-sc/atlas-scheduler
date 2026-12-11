@@ -11,7 +11,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { computeUpgradePlan, mergeConfigNonDestructively } = require('../src/installerCore');
 const { DEFAULT_CONFIG } = require('../src/constants');
-const { parseTimezone } = require('../src/timezone');
+const { isSupportedTimezone } = require('../src/timezone');
 const P = require('../src/provisioning');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -159,7 +159,7 @@ async function main() {
           await rl.question('New setting — Default timezone for daily 9 AM digest & fallback (e.g. UTC, Asia_Kolkata, America_New_York) [UTC]: ')
         ).trim() || 'UTC';
       }
-      if (!parseTimezone(tz)) {
+      if (!isSupportedTimezone(tz)) {
         console.log(`Unrecognized timezone "${tz}"; falling back to UTC.`);
         tz = 'UTC';
       }

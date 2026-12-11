@@ -2,6 +2,10 @@
 
 All notable changes to **Atlas Scheduler** are documented in this file.
 
+## [1.0.3]
+### Fixed
+- `npm run upgrade` and `npm run install:atlas` crashed with `parseTimezone is not a function` when prompting for the default timezone. Both scripts now use `isSupportedTimezone` from `src/timezone.js`.
+
 ## [1.0.2]
 ### Added
 - Multi-channel webhook notifications: Slack, Google Chat (Google Space), Microsoft Teams, Discord, and generic HTTPS webhooks (`webhookChannel` auto-detected or configured explicitly).

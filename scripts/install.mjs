@@ -18,7 +18,7 @@ const {
   buildBulkAccessListEntries
 } = require('../src/installerCore');
 const P = require('../src/provisioning');
-const { parseTimezone } = require('../src/timezone');
+const { isSupportedTimezone } = require('../src/timezone');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
@@ -398,7 +398,7 @@ async function main() {
       ).trim();
       defaultTimezone = tzInput || 'UTC';
     }
-    if (!parseTimezone(defaultTimezone)) {
+    if (!isSupportedTimezone(defaultTimezone)) {
       console.log(`Unrecognized timezone "${defaultTimezone}"; falling back to UTC.`);
       defaultTimezone = 'UTC';
     }

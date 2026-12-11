@@ -62,3 +62,14 @@ describe('timezone (pure-JS, no Intl)', () => {
     assert.equal(utcIst.toISOString(), '2026-12-25T05:00:00.000Z');
   });
 });
+
+describe('script-facing timezone exports', () => {
+  it('exposes isSupportedTimezone for installer and upgrader prompts (regression: parseTimezone was undefined)', () => {
+    const tz = require('../src/timezone');
+    assert.equal(typeof tz.isSupportedTimezone, 'function');
+    assert.equal(tz.parseTimezone, undefined);
+    assert.equal(tz.isSupportedTimezone('Asia_Kolkata'), true);
+    assert.equal(tz.isSupportedTimezone('UTC'), true);
+    assert.equal(tz.isSupportedTimezone('Mars/Base'), false);
+  });
+});
