@@ -59,15 +59,38 @@ const APP_SERVICES_REGIONS = [
 
 const OUTBOUND_IP_DOCS_URL = 'https://www.mongodb.com/docs/atlas/atlas-ui/triggers/functions/security';
 
-const INSTANCE_TIER_ORDER = [
-  'M0', 'M2', 'M5', 'FLEX',
-  'M10', 'M20', 'M30', 'M40', 'M50', 'M60', 'M80', 'M100', 'M140', 'M200', 'M300', 'M400', 'M700',
+const DEDICATED_M_TIERS = [
+  'M10', 'M20', 'M30', 'M40', 'M50', 'M60', 'M80', 'M100', 'M140', 'M200', 'M300', 'M400', 'M700'
+];
+
+const DEDICATED_R_TIERS = [
   'R40', 'R50', 'R60', 'R80', 'R200', 'R300', 'R400', 'R700'
 ];
+
+const INSTANCE_TIER_ORDER = [
+  'M0', 'M2', 'M5', 'FLEX'
+].concat(DEDICATED_M_TIERS, DEDICATED_R_TIERS);
+
+function stepInstanceTier(currentTier, delta) {
+  if (!currentTier || !delta) return null;
+  const upper = String(currentTier).toUpperCase();
+  const isNvme = /_NVME$/.test(upper);
+  const base = upper.replace(/_NVME$/, '');
+  const ladder = DEDICATED_M_TIERS.indexOf(base) !== -1
+    ? DEDICATED_M_TIERS
+    : (DEDICATED_R_TIERS.indexOf(base) !== -1 ? DEDICATED_R_TIERS : null);
+  if (!ladder) return null;
+  const idx = ladder.indexOf(base);
+  const nextIdx = Math.max(0, Math.min(ladder.length - 1, idx + delta));
+  return ladder[nextIdx] + (isNvme ? '_NVME' : '');
+}
 
 module.exports = {
   DEFAULT_CONFIG,
   APP_SERVICES_REGIONS,
   OUTBOUND_IP_DOCS_URL,
-  INSTANCE_TIER_ORDER
+  DEDICATED_M_TIERS,
+  DEDICATED_R_TIERS,
+  INSTANCE_TIER_ORDER,
+  stepInstanceTier
 };

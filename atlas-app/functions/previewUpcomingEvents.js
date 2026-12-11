@@ -74,17 +74,40 @@ const APP_SERVICES_REGIONS = [
 
 const OUTBOUND_IP_DOCS_URL = 'https://www.mongodb.com/docs/atlas/atlas-ui/triggers/functions/security';
 
-const INSTANCE_TIER_ORDER = [
-  'M0', 'M2', 'M5', 'FLEX',
-  'M10', 'M20', 'M30', 'M40', 'M50', 'M60', 'M80', 'M100', 'M140', 'M200', 'M300', 'M400', 'M700',
+const DEDICATED_M_TIERS = [
+  'M10', 'M20', 'M30', 'M40', 'M50', 'M60', 'M80', 'M100', 'M140', 'M200', 'M300', 'M400', 'M700'
+];
+
+const DEDICATED_R_TIERS = [
   'R40', 'R50', 'R60', 'R80', 'R200', 'R300', 'R400', 'R700'
 ];
+
+const INSTANCE_TIER_ORDER = [
+  'M0', 'M2', 'M5', 'FLEX'
+].concat(DEDICATED_M_TIERS, DEDICATED_R_TIERS);
+
+function stepInstanceTier(currentTier, delta) {
+  if (!currentTier || !delta) return null;
+  const upper = String(currentTier).toUpperCase();
+  const isNvme = /_NVME$/.test(upper);
+  const base = upper.replace(/_NVME$/, '');
+  const ladder = DEDICATED_M_TIERS.indexOf(base) !== -1
+    ? DEDICATED_M_TIERS
+    : (DEDICATED_R_TIERS.indexOf(base) !== -1 ? DEDICATED_R_TIERS : null);
+  if (!ladder) return null;
+  const idx = ladder.indexOf(base);
+  const nextIdx = Math.max(0, Math.min(ladder.length - 1, idx + delta));
+  return ladder[nextIdx] + (isNvme ? '_NVME' : '');
+}
 
 module.exports = {
   DEFAULT_CONFIG,
   APP_SERVICES_REGIONS,
   OUTBOUND_IP_DOCS_URL,
-  INSTANCE_TIER_ORDER
+  DEDICATED_M_TIERS,
+  DEDICATED_R_TIERS,
+  INSTANCE_TIER_ORDER,
+  stepInstanceTier
 };
 
 } };
@@ -404,6 +427,17 @@ function coercePrimitive(valStr) {
   return valStr;
 }
 
+const TIER_NAME_RE = /^[mr]\d+(_nvme)?$/i;
+const TIER_DELTA_RE = /^([+-])(\d+)$/;
+
+function parseTierDelta(token) {
+  const m = TIER_DELTA_RE.exec(token || '');
+  if (!m) return null;
+  const n = parseInt(m[2], 10);
+  if (n === 0) return { error: 'Tier step delta must be non-zero: ' + token };
+  return { delta: m[1] === '-' ? -n : n };
+}
+
 function parseAction(actionStr, presets) {
   const trimmed = (actionStr || '').trim();
   if (!trimmed) return { error: 'Empty action' };
@@ -421,10 +455,46 @@ function parseAction(actionStr, presets) {
       const seg = parts[i];
       const tokens = seg.split(/\s+/);
       const key = tokens[0].toLowerCase();
-      if (i === 0 && /^m\d+(_nvme)?$/i.test(tokens[0])) {
+      if (i === 0 && TIER_NAME_RE.test(tokens[0])) {
         action.instanceSize = tokens[0].toUpperCase();
+      } else if (i === 0 && TIER_DELTA_RE.test(tokens[0])) {
+        const d = parseTierDelta(tokens[0]);
+        if (d.error) return { error: d.error };
+        action.tierDelta = d.delta;
+      } else if (key === 'up' || key === 'down') {
+        const rawSteps = tokens[1] !== undefined ? tokens[1] : '1';
+        if (!/^\d+$/.test(rawSteps)) return { error: 'Invalid tier step count: ' + seg };
+        const steps = parseInt(rawSteps, 10);
+        if (steps <= 0) return { error: 'Tier step count must be positive: ' + seg };
+        action.tierDelta = key === 'up' ? steps : -steps;
       } else if (key === 'tier' || key === 'size') {
-        action.instanceSize = (tokens[1] || '').toUpperCase();
+        const val = tokens[1] || '';
+        if (TIER_DELTA_RE.test(val)) {
+          const d = parseTierDelta(val);
+          if (d.error) return { error: d.error };
+          action.tierDelta = d.delta;
+        } else if (TIER_NAME_RE.test(val)) {
+          action.instanceSize = val.toUpperCase();
+        } else {
+          return { error: 'Invalid tier value: ' + seg };
+        }
+      } else if (key === 'analytics_tier' || key === 'analytics_size') {
+        const val = tokens[1] || '';
+        if (val.toLowerCase() === 'up' || val.toLowerCase() === 'down') {
+          const rawSteps = tokens[2] !== undefined ? tokens[2] : '1';
+          if (!/^\d+$/.test(rawSteps)) return { error: 'Invalid analytics tier step count: ' + seg };
+          const steps = parseInt(rawSteps, 10);
+          if (steps <= 0) return { error: 'Analytics tier step count must be positive: ' + seg };
+          action.analyticsTierDelta = val.toLowerCase() === 'up' ? steps : -steps;
+        } else if (TIER_DELTA_RE.test(val)) {
+          const d = parseTierDelta(val);
+          if (d.error) return { error: d.error };
+          action.analyticsTierDelta = d.delta;
+        } else if (TIER_NAME_RE.test(val)) {
+          action.analyticsInstanceSize = val.toUpperCase();
+        } else {
+          return { error: 'Invalid analytics tier value: ' + seg };
+        }
       } else if (key === 'disk') {
         const gb = Number(tokens[1]);
         if (isNaN(gb) || gb <= 0) return { error: 'Invalid disk size: ' + seg };
@@ -442,9 +512,24 @@ function parseAction(actionStr, presets) {
         if (isNaN(n) || n < 0) return { error: 'Invalid read-only nodes: ' + seg };
         action.readOnlyNodes = n;
       } else if (key === 'analytics') {
-        const n = parseInt(tokens[1], 10);
-        if (isNaN(n) || n < 0) return { error: 'Invalid analytics nodes: ' + seg };
-        action.analyticsNodes = n;
+        const val = tokens[1] || '';
+        if (val.toLowerCase() === 'up' || val.toLowerCase() === 'down') {
+          const rawSteps = tokens[2] !== undefined ? tokens[2] : '1';
+          if (!/^\d+$/.test(rawSteps)) return { error: 'Invalid analytics tier step count: ' + seg };
+          const steps = parseInt(rawSteps, 10);
+          if (steps <= 0) return { error: 'Analytics tier step count must be positive: ' + seg };
+          action.analyticsTierDelta = val.toLowerCase() === 'up' ? steps : -steps;
+        } else if (TIER_DELTA_RE.test(val)) {
+          const d = parseTierDelta(val);
+          if (d.error) return { error: d.error };
+          action.analyticsTierDelta = d.delta;
+        } else if (TIER_NAME_RE.test(val)) {
+          action.analyticsInstanceSize = val.toUpperCase();
+        } else {
+          const n = parseInt(val, 10);
+          if (isNaN(n) || n < 0) return { error: 'Invalid analytics parameter: ' + seg };
+          action.analyticsNodes = n;
+        }
       } else if (key === 'region') {
         action.regionName = (tokens[1] || '').toUpperCase();
       } else if (key === 'autoscale') {
@@ -855,6 +940,8 @@ module.exports = {
 __modules["patchBuilder"] = { loaded: false, exports: null, fn: function(require, module, exports) {
 'use strict';
 
+const { stepInstanceTier } = require('./constants');
+
 function cloneDeep(obj) {
   return JSON.parse(JSON.stringify(obj));
 }
@@ -968,6 +1055,8 @@ function buildClusterPatch(cluster, action) {
 
     const specs = cloneDeep(cluster.replicationSpecs || []);
     let specsChanged = false;
+    let resolvedElectableTarget = action.instanceSize || null;
+    let resolvedAnalyticsTarget = action.analyticsInstanceSize || null;
 
     for (let s = 0; s < specs.length; s++) {
       const rcs = specs[s].regionConfigs || [];
@@ -977,12 +1066,15 @@ function buildClusterPatch(cluster, action) {
           continue;
         }
         if (rc.electableSpecs) {
-          if (action.instanceSize && rc.electableSpecs.instanceSize !== action.instanceSize) {
+          const targetSize = action.instanceSize ||
+            (action.tierDelta ? stepInstanceTier(rc.electableSpecs.instanceSize, action.tierDelta) : null);
+          if (targetSize) resolvedElectableTarget = targetSize;
+          if (targetSize && rc.electableSpecs.instanceSize !== targetSize) {
             diff['instanceSize.' + rc.regionName] = {
               before: rc.electableSpecs.instanceSize,
-              after: action.instanceSize
+              after: targetSize
             };
-            rc.electableSpecs.instanceSize = action.instanceSize;
+            rc.electableSpecs.instanceSize = targetSize;
             specsChanged = true;
           }
           if (action.electableNodes !== undefined && rc.electableSpecs.nodeCount !== action.electableNodes) {
@@ -1015,10 +1107,23 @@ function buildClusterPatch(cluster, action) {
         if (action.analyticsNodes !== undefined) {
           const curAn = (rc.analyticsSpecs && rc.analyticsSpecs.nodeCount) || 0;
           if (curAn !== action.analyticsNodes) {
-            rc.analyticsSpecs = Object.assign({}, rc.analyticsSpecs || { instanceSize: (rc.electableSpecs && rc.electableSpecs.instanceSize) || action.instanceSize }, {
+            rc.analyticsSpecs = Object.assign({}, rc.analyticsSpecs || { instanceSize: action.analyticsInstanceSize || (rc.electableSpecs && rc.electableSpecs.instanceSize) || action.instanceSize }, {
               nodeCount: action.analyticsNodes
             });
             diff['analyticsNodes.' + rc.regionName] = { before: curAn, after: action.analyticsNodes };
+            specsChanged = true;
+          }
+        }
+        if ((action.analyticsInstanceSize || action.analyticsTierDelta) && rc.analyticsSpecs && (rc.analyticsSpecs.nodeCount || 0) > 0) {
+          const targetAnSize = action.analyticsInstanceSize ||
+            (action.analyticsTierDelta ? stepInstanceTier(rc.analyticsSpecs.instanceSize, action.analyticsTierDelta) : null);
+          if (targetAnSize) resolvedAnalyticsTarget = targetAnSize;
+          if (targetAnSize && rc.analyticsSpecs.instanceSize !== targetAnSize) {
+            diff['analyticsInstanceSize.' + rc.regionName] = {
+              before: rc.analyticsSpecs.instanceSize,
+              after: targetAnSize
+            };
+            rc.analyticsSpecs.instanceSize = targetAnSize;
             specsChanged = true;
           }
         }
@@ -1058,10 +1163,15 @@ function buildClusterPatch(cluster, action) {
       changed = true;
     }
 
+    const summaryParts = [];
+    if (resolvedElectableTarget) summaryParts.push('cluster to ' + resolvedElectableTarget);
+    if (resolvedAnalyticsTarget) summaryParts.push('analytics tier to ' + resolvedAnalyticsTarget);
+    const summary = summaryParts.length > 0 ? 'Scale ' + summaryParts.join(', ') : 'Scale cluster';
+
     return {
       isNoOp: !changed,
       patch: patch,
-      summary: 'Scale cluster' + (action.instanceSize ? ' to ' + action.instanceSize : ''),
+      summary: summary,
       diff: diff
     };
   }
@@ -1113,7 +1223,7 @@ module.exports = {
 __modules["securityPolicy"] = { loaded: false, exports: null, fn: function(require, module, exports) {
 'use strict';
 
-const { INSTANCE_TIER_ORDER } = require('./constants');
+const { INSTANCE_TIER_ORDER, stepInstanceTier } = require('./constants');
 
 const SENSITIVE_KEY_RE = /(secret|password|token|authorization|private|apikey|api_key|webhook)/i;
 
@@ -1157,14 +1267,51 @@ function validateActionAgainstPolicy(action, config, cluster) {
 
   // Spend caps on scale
   if (action.type === 'scale') {
-    if (action.instanceSize && cfg.maxInstanceSize) {
+    const maxRank = cfg.maxInstanceSize ? tierRank(cfg.maxInstanceSize) : -1;
+    if (action.instanceSize && maxRank !== -1) {
       const targetRank = tierRank(action.instanceSize);
-      const maxRank = tierRank(cfg.maxInstanceSize);
-      if (targetRank !== -1 && maxRank !== -1 && targetRank > maxRank) {
+      if (targetRank !== -1 && targetRank > maxRank) {
         return {
           allowed: false,
           reason: 'Requested instanceSize "' + action.instanceSize + '" exceeds maxInstanceSize "' + cfg.maxInstanceSize + '"'
         };
+      }
+    }
+    if (action.analyticsInstanceSize && maxRank !== -1) {
+      const targetRank = tierRank(action.analyticsInstanceSize);
+      if (targetRank !== -1 && targetRank > maxRank) {
+        return {
+          allowed: false,
+          reason: 'Requested analyticsInstanceSize "' + action.analyticsInstanceSize + '" exceeds maxInstanceSize "' + cfg.maxInstanceSize + '"'
+        };
+      }
+    }
+    if ((action.tierDelta || action.analyticsTierDelta) && cluster && maxRank !== -1) {
+      const specs = cluster.replicationSpecs || [];
+      for (let s = 0; s < specs.length; s++) {
+        const rcs = specs[s].regionConfigs || [];
+        for (let r = 0; r < rcs.length; r++) {
+          const rc = rcs[r];
+          if (action.regionName && rc.regionName !== action.regionName) continue;
+          if (action.tierDelta && rc.electableSpecs && rc.electableSpecs.instanceSize) {
+            const resolved = stepInstanceTier(rc.electableSpecs.instanceSize, action.tierDelta);
+            if (resolved && tierRank(resolved) > maxRank) {
+              return {
+                allowed: false,
+                reason: 'Resolved instanceSize "' + resolved + '" exceeds maxInstanceSize "' + cfg.maxInstanceSize + '"'
+              };
+            }
+          }
+          if (action.analyticsTierDelta && rc.analyticsSpecs && (rc.analyticsSpecs.nodeCount || 0) > 0 && rc.analyticsSpecs.instanceSize) {
+            const resolvedAn = stepInstanceTier(rc.analyticsSpecs.instanceSize, action.analyticsTierDelta);
+            if (resolvedAn && tierRank(resolvedAn) > maxRank) {
+              return {
+                allowed: false,
+                reason: 'Resolved analyticsInstanceSize "' + resolvedAn + '" exceeds maxInstanceSize "' + cfg.maxInstanceSize + '"'
+              };
+            }
+          }
+        }
       }
     }
     if (action.autoScaling && action.autoScaling.maxInstanceSize && cfg.maxInstanceSize) {

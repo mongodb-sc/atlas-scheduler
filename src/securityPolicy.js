@@ -1,6 +1,6 @@
 'use strict';
 
-const { INSTANCE_TIER_ORDER } = require('./constants');
+const { INSTANCE_TIER_ORDER, stepInstanceTier } = require('./constants');
 
 const SENSITIVE_KEY_RE = /(secret|password|token|authorization|private|apikey|api_key|webhook)/i;
 
@@ -44,14 +44,51 @@ function validateActionAgainstPolicy(action, config, cluster) {
 
   // Spend caps on scale
   if (action.type === 'scale') {
-    if (action.instanceSize && cfg.maxInstanceSize) {
+    const maxRank = cfg.maxInstanceSize ? tierRank(cfg.maxInstanceSize) : -1;
+    if (action.instanceSize && maxRank !== -1) {
       const targetRank = tierRank(action.instanceSize);
-      const maxRank = tierRank(cfg.maxInstanceSize);
-      if (targetRank !== -1 && maxRank !== -1 && targetRank > maxRank) {
+      if (targetRank !== -1 && targetRank > maxRank) {
         return {
           allowed: false,
           reason: 'Requested instanceSize "' + action.instanceSize + '" exceeds maxInstanceSize "' + cfg.maxInstanceSize + '"'
         };
+      }
+    }
+    if (action.analyticsInstanceSize && maxRank !== -1) {
+      const targetRank = tierRank(action.analyticsInstanceSize);
+      if (targetRank !== -1 && targetRank > maxRank) {
+        return {
+          allowed: false,
+          reason: 'Requested analyticsInstanceSize "' + action.analyticsInstanceSize + '" exceeds maxInstanceSize "' + cfg.maxInstanceSize + '"'
+        };
+      }
+    }
+    if ((action.tierDelta || action.analyticsTierDelta) && cluster && maxRank !== -1) {
+      const specs = cluster.replicationSpecs || [];
+      for (let s = 0; s < specs.length; s++) {
+        const rcs = specs[s].regionConfigs || [];
+        for (let r = 0; r < rcs.length; r++) {
+          const rc = rcs[r];
+          if (action.regionName && rc.regionName !== action.regionName) continue;
+          if (action.tierDelta && rc.electableSpecs && rc.electableSpecs.instanceSize) {
+            const resolved = stepInstanceTier(rc.electableSpecs.instanceSize, action.tierDelta);
+            if (resolved && tierRank(resolved) > maxRank) {
+              return {
+                allowed: false,
+                reason: 'Resolved instanceSize "' + resolved + '" exceeds maxInstanceSize "' + cfg.maxInstanceSize + '"'
+              };
+            }
+          }
+          if (action.analyticsTierDelta && rc.analyticsSpecs && (rc.analyticsSpecs.nodeCount || 0) > 0 && rc.analyticsSpecs.instanceSize) {
+            const resolvedAn = stepInstanceTier(rc.analyticsSpecs.instanceSize, action.analyticsTierDelta);
+            if (resolvedAn && tierRank(resolvedAn) > maxRank) {
+              return {
+                allowed: false,
+                reason: 'Resolved analyticsInstanceSize "' + resolvedAn + '" exceeds maxInstanceSize "' + cfg.maxInstanceSize + '"'
+              };
+            }
+          }
+        }
       }
     }
     if (action.autoScaling && action.autoScaling.maxInstanceSize && cfg.maxInstanceSize) {

@@ -143,4 +143,38 @@ describe('patchBuilder', () => {
     assert.equal(res.patch.pitEnabled, true);
     assert.deepEqual(res.patch.biConnector, { enabled: true, readPreference: 'secondary' });
   });
+
+  it('scales only the analytics tier without changing the electable tier', () => {
+    const c = sampleCluster(); // M10 electable
+    c.replicationSpecs[0].regionConfigs[0].analyticsSpecs = { instanceSize: 'M20', nodeCount: 2 };
+    const res = buildClusterPatch(c, { type: 'scale', analyticsInstanceSize: 'M40' });
+    assert.equal(res.isNoOp, false);
+    const rc = res.patch.replicationSpecs[0].regionConfigs[0];
+    assert.equal(rc.electableSpecs.instanceSize, 'M10');
+    assert.equal(rc.analyticsSpecs.instanceSize, 'M40');
+    assert.equal(rc.analyticsSpecs.nodeCount, 2);
+    assert.deepEqual(res.diff['analyticsInstanceSize.US_EAST_1'], { before: 'M20', after: 'M40' });
+    assert.equal(res.diff['instanceSize.US_EAST_1'], undefined);
+  });
+
+  it('scales electable and analytics tiers relatively by step count and clamps at M10', () => {
+    const c = sampleCluster(); // M10 electable
+    c.replicationSpecs[0].regionConfigs[0].analyticsSpecs = { instanceSize: 'M30', nodeCount: 1 };
+
+    const up = buildClusterPatch(c, { type: 'scale', tierDelta: 2 });
+    assert.equal(up.isNoOp, false);
+    assert.equal(up.patch.replicationSpecs[0].regionConfigs[0].electableSpecs.instanceSize, 'M30');
+    assert.equal(up.patch.replicationSpecs[0].regionConfigs[0].analyticsSpecs.instanceSize, 'M30');
+
+    const anDown = buildClusterPatch(c, { type: 'scale', analyticsTierDelta: -1 });
+    assert.equal(anDown.isNoOp, false);
+    assert.equal(anDown.patch.replicationSpecs[0].regionConfigs[0].electableSpecs.instanceSize, 'M10');
+    assert.equal(anDown.patch.replicationSpecs[0].regionConfigs[0].analyticsSpecs.instanceSize, 'M20');
+
+    // Clamping at M10: M20 - 5 tiers -> M10 (not FLEX/M5/M0)
+    c.replicationSpecs[0].regionConfigs[0].electableSpecs.instanceSize = 'M20';
+    const clampDown = buildClusterPatch(c, { type: 'scale', tierDelta: -5 });
+    assert.equal(clampDown.isNoOp, false);
+    assert.equal(clampDown.patch.replicationSpecs[0].regionConfigs[0].electableSpecs.instanceSize, 'M10');
+  });
 });

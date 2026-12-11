@@ -48,6 +48,41 @@ describe('securityPolicy', () => {
       DEFAULT_CONFIG
     );
     assert.equal(ok.allowed, true);
+
+    const anTooBig = validateActionAgainstPolicy(
+      { type: 'scale', analyticsInstanceSize: 'M200' },
+      DEFAULT_CONFIG
+    );
+    assert.equal(anTooBig.allowed, false);
+
+    const clusterM60 = {
+      replicationSpecs: [
+        {
+          regionConfigs: [
+            {
+              regionName: 'US_EAST_1',
+              electableSpecs: { instanceSize: 'M60', nodeCount: 3 },
+              analyticsSpecs: { instanceSize: 'M60', nodeCount: 1 }
+            }
+          ]
+        }
+      ]
+    };
+    // M60 + 2 -> M100 > M80 cap
+    assert.equal(
+      validateActionAgainstPolicy({ type: 'scale', tierDelta: 2 }, DEFAULT_CONFIG, clusterM60).allowed,
+      false
+    );
+    // M60 + 1 -> M80 <= M80 cap
+    assert.equal(
+      validateActionAgainstPolicy({ type: 'scale', tierDelta: 1 }, DEFAULT_CONFIG, clusterM60).allowed,
+      true
+    );
+    // Analytics M60 + 2 -> M100 > M80 cap
+    assert.equal(
+      validateActionAgainstPolicy({ type: 'scale', analyticsTierDelta: 2 }, DEFAULT_CONFIG, clusterM60).allowed,
+      false
+    );
   });
 
   it('detects protected production clusters via protectedTags', () => {

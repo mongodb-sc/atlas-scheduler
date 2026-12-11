@@ -1,5 +1,7 @@
 'use strict';
 
+const { stepInstanceTier } = require('./constants');
+
 function cloneDeep(obj) {
   return JSON.parse(JSON.stringify(obj));
 }
@@ -113,6 +115,8 @@ function buildClusterPatch(cluster, action) {
 
     const specs = cloneDeep(cluster.replicationSpecs || []);
     let specsChanged = false;
+    let resolvedElectableTarget = action.instanceSize || null;
+    let resolvedAnalyticsTarget = action.analyticsInstanceSize || null;
 
     for (let s = 0; s < specs.length; s++) {
       const rcs = specs[s].regionConfigs || [];
@@ -122,12 +126,15 @@ function buildClusterPatch(cluster, action) {
           continue;
         }
         if (rc.electableSpecs) {
-          if (action.instanceSize && rc.electableSpecs.instanceSize !== action.instanceSize) {
+          const targetSize = action.instanceSize ||
+            (action.tierDelta ? stepInstanceTier(rc.electableSpecs.instanceSize, action.tierDelta) : null);
+          if (targetSize) resolvedElectableTarget = targetSize;
+          if (targetSize && rc.electableSpecs.instanceSize !== targetSize) {
             diff['instanceSize.' + rc.regionName] = {
               before: rc.electableSpecs.instanceSize,
-              after: action.instanceSize
+              after: targetSize
             };
-            rc.electableSpecs.instanceSize = action.instanceSize;
+            rc.electableSpecs.instanceSize = targetSize;
             specsChanged = true;
           }
           if (action.electableNodes !== undefined && rc.electableSpecs.nodeCount !== action.electableNodes) {
@@ -160,10 +167,23 @@ function buildClusterPatch(cluster, action) {
         if (action.analyticsNodes !== undefined) {
           const curAn = (rc.analyticsSpecs && rc.analyticsSpecs.nodeCount) || 0;
           if (curAn !== action.analyticsNodes) {
-            rc.analyticsSpecs = Object.assign({}, rc.analyticsSpecs || { instanceSize: (rc.electableSpecs && rc.electableSpecs.instanceSize) || action.instanceSize }, {
+            rc.analyticsSpecs = Object.assign({}, rc.analyticsSpecs || { instanceSize: action.analyticsInstanceSize || (rc.electableSpecs && rc.electableSpecs.instanceSize) || action.instanceSize }, {
               nodeCount: action.analyticsNodes
             });
             diff['analyticsNodes.' + rc.regionName] = { before: curAn, after: action.analyticsNodes };
+            specsChanged = true;
+          }
+        }
+        if ((action.analyticsInstanceSize || action.analyticsTierDelta) && rc.analyticsSpecs && (rc.analyticsSpecs.nodeCount || 0) > 0) {
+          const targetAnSize = action.analyticsInstanceSize ||
+            (action.analyticsTierDelta ? stepInstanceTier(rc.analyticsSpecs.instanceSize, action.analyticsTierDelta) : null);
+          if (targetAnSize) resolvedAnalyticsTarget = targetAnSize;
+          if (targetAnSize && rc.analyticsSpecs.instanceSize !== targetAnSize) {
+            diff['analyticsInstanceSize.' + rc.regionName] = {
+              before: rc.analyticsSpecs.instanceSize,
+              after: targetAnSize
+            };
+            rc.analyticsSpecs.instanceSize = targetAnSize;
             specsChanged = true;
           }
         }
@@ -203,10 +223,15 @@ function buildClusterPatch(cluster, action) {
       changed = true;
     }
 
+    const summaryParts = [];
+    if (resolvedElectableTarget) summaryParts.push('cluster to ' + resolvedElectableTarget);
+    if (resolvedAnalyticsTarget) summaryParts.push('analytics tier to ' + resolvedAnalyticsTarget);
+    const summary = summaryParts.length > 0 ? 'Scale ' + summaryParts.join(', ') : 'Scale cluster';
+
     return {
       isNoOp: !changed,
       patch: patch,
-      summary: 'Scale cluster' + (action.instanceSize ? ' to ' + action.instanceSize : ''),
+      summary: summary,
       diff: diff
     };
   }

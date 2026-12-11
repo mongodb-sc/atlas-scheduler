@@ -116,4 +116,29 @@ describe('tagParser', () => {
     const parsed = parseClusterTags(tags, {});
     assert.equal(parsed.enabled, false);
   });
+
+  it('parses relative tier scaling (+N/-N, up/down) and analytics-only tier scaling', () => {
+    const tags = [
+      { key: 'sched_rel_up', value: 'DAILY 08.00@scale +2' },
+      { key: 'sched_rel_down', value: 'DAILY 20.00@scale -1' },
+      { key: 'sched_word_up', value: 'MON 09.00@scale up 3' },
+      { key: 'sched_word_down', value: 'FRI 18.00@scale down' },
+      { key: 'sched_an_abs', value: 'DAILY 06.00@scale analytics_tier M40' },
+      { key: 'sched_an_rel', value: 'DAILY 18.00@scale analytics -1' },
+      { key: 'sched_an_word', value: 'SAT 02.00@scale analytics_tier up 2' },
+      { key: 'sched_bad_zero', value: 'DAILY 12.00@scale +0' }
+    ];
+    const parsed = parseClusterTags(tags, {});
+    assert.equal(parsed.warnings.length, 1);
+    const byName = {};
+    parsed.rules.forEach((r) => { byName[r.name] = r.action; });
+    assert.equal(byName.rel_up.tierDelta, 2);
+    assert.equal(byName.rel_down.tierDelta, -1);
+    assert.equal(byName.word_up.tierDelta, 3);
+    assert.equal(byName.word_down.tierDelta, -1);
+    assert.equal(byName.an_abs.analyticsInstanceSize, 'M40');
+    assert.equal(byName.an_abs.instanceSize, undefined);
+    assert.equal(byName.an_rel.analyticsTierDelta, -1);
+    assert.equal(byName.an_word.analyticsTierDelta, 2);
+  });
 });

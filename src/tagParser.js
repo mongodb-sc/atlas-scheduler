@@ -125,6 +125,17 @@ function coercePrimitive(valStr) {
   return valStr;
 }
 
+const TIER_NAME_RE = /^[mr]\d+(_nvme)?$/i;
+const TIER_DELTA_RE = /^([+-])(\d+)$/;
+
+function parseTierDelta(token) {
+  const m = TIER_DELTA_RE.exec(token || '');
+  if (!m) return null;
+  const n = parseInt(m[2], 10);
+  if (n === 0) return { error: 'Tier step delta must be non-zero: ' + token };
+  return { delta: m[1] === '-' ? -n : n };
+}
+
 function parseAction(actionStr, presets) {
   const trimmed = (actionStr || '').trim();
   if (!trimmed) return { error: 'Empty action' };
@@ -142,10 +153,46 @@ function parseAction(actionStr, presets) {
       const seg = parts[i];
       const tokens = seg.split(/\s+/);
       const key = tokens[0].toLowerCase();
-      if (i === 0 && /^m\d+(_nvme)?$/i.test(tokens[0])) {
+      if (i === 0 && TIER_NAME_RE.test(tokens[0])) {
         action.instanceSize = tokens[0].toUpperCase();
+      } else if (i === 0 && TIER_DELTA_RE.test(tokens[0])) {
+        const d = parseTierDelta(tokens[0]);
+        if (d.error) return { error: d.error };
+        action.tierDelta = d.delta;
+      } else if (key === 'up' || key === 'down') {
+        const rawSteps = tokens[1] !== undefined ? tokens[1] : '1';
+        if (!/^\d+$/.test(rawSteps)) return { error: 'Invalid tier step count: ' + seg };
+        const steps = parseInt(rawSteps, 10);
+        if (steps <= 0) return { error: 'Tier step count must be positive: ' + seg };
+        action.tierDelta = key === 'up' ? steps : -steps;
       } else if (key === 'tier' || key === 'size') {
-        action.instanceSize = (tokens[1] || '').toUpperCase();
+        const val = tokens[1] || '';
+        if (TIER_DELTA_RE.test(val)) {
+          const d = parseTierDelta(val);
+          if (d.error) return { error: d.error };
+          action.tierDelta = d.delta;
+        } else if (TIER_NAME_RE.test(val)) {
+          action.instanceSize = val.toUpperCase();
+        } else {
+          return { error: 'Invalid tier value: ' + seg };
+        }
+      } else if (key === 'analytics_tier' || key === 'analytics_size') {
+        const val = tokens[1] || '';
+        if (val.toLowerCase() === 'up' || val.toLowerCase() === 'down') {
+          const rawSteps = tokens[2] !== undefined ? tokens[2] : '1';
+          if (!/^\d+$/.test(rawSteps)) return { error: 'Invalid analytics tier step count: ' + seg };
+          const steps = parseInt(rawSteps, 10);
+          if (steps <= 0) return { error: 'Analytics tier step count must be positive: ' + seg };
+          action.analyticsTierDelta = val.toLowerCase() === 'up' ? steps : -steps;
+        } else if (TIER_DELTA_RE.test(val)) {
+          const d = parseTierDelta(val);
+          if (d.error) return { error: d.error };
+          action.analyticsTierDelta = d.delta;
+        } else if (TIER_NAME_RE.test(val)) {
+          action.analyticsInstanceSize = val.toUpperCase();
+        } else {
+          return { error: 'Invalid analytics tier value: ' + seg };
+        }
       } else if (key === 'disk') {
         const gb = Number(tokens[1]);
         if (isNaN(gb) || gb <= 0) return { error: 'Invalid disk size: ' + seg };
@@ -163,9 +210,24 @@ function parseAction(actionStr, presets) {
         if (isNaN(n) || n < 0) return { error: 'Invalid read-only nodes: ' + seg };
         action.readOnlyNodes = n;
       } else if (key === 'analytics') {
-        const n = parseInt(tokens[1], 10);
-        if (isNaN(n) || n < 0) return { error: 'Invalid analytics nodes: ' + seg };
-        action.analyticsNodes = n;
+        const val = tokens[1] || '';
+        if (val.toLowerCase() === 'up' || val.toLowerCase() === 'down') {
+          const rawSteps = tokens[2] !== undefined ? tokens[2] : '1';
+          if (!/^\d+$/.test(rawSteps)) return { error: 'Invalid analytics tier step count: ' + seg };
+          const steps = parseInt(rawSteps, 10);
+          if (steps <= 0) return { error: 'Analytics tier step count must be positive: ' + seg };
+          action.analyticsTierDelta = val.toLowerCase() === 'up' ? steps : -steps;
+        } else if (TIER_DELTA_RE.test(val)) {
+          const d = parseTierDelta(val);
+          if (d.error) return { error: d.error };
+          action.analyticsTierDelta = d.delta;
+        } else if (TIER_NAME_RE.test(val)) {
+          action.analyticsInstanceSize = val.toUpperCase();
+        } else {
+          const n = parseInt(val, 10);
+          if (isNaN(n) || n < 0) return { error: 'Invalid analytics parameter: ' + seg };
+          action.analyticsNodes = n;
+        }
       } else if (key === 'region') {
         action.regionName = (tokens[1] || '').toUpperCase();
       } else if (key === 'autoscale') {
