@@ -13,13 +13,13 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 43 |
-| Passed | 19 |
+| Passed | 20 |
 | Partial Pass | 6 (`T10`, `T14`, `T30`, `T31`, `T34`, `T43`) |
 | Failed | 0 |
 | In progress | 0 |
 | Blocked / N/A | 0 |
-| Not started | 18 |
-| **Coverage** | **19 / 43 passed (44%), 6 partial (58% exercised)** |
+| Not started | 17 |
+| **Coverage** | **20 / 43 passed (47%), 6 partial (60% exercised)** |
 
 ---
 
@@ -45,7 +45,7 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T14` | P2 | 3 — Grammar | Precedence: `ONCE` overrides recurring; inline tag overrides `sched_preset` | Partial Pass | 1.0.10 | `sched_preset = weekday_scale`; `sched_override_once = scale M40@ONCE 2026-12-14 08.00` | Preview showed both `preset:weekday_scale` (`peak_up` M30) and `tag:sched_override_once` (`ONCE` M40) at Mon Dec 14 08:00 IST. Execution-time `resolveConflicts` precedence is covered by unit tests; live same-bucket override not yet run |
 | `T15` | P2 | 3 — Grammar | Named profile presets (`sched_preset` referencing `SCHEDULER_PRESETS`) | Pass | 1.0.10 | `sched_preset = weekday_scale` | `sched_preset = weekday_scale` on `test-m10`: `previewUpcomingEvents({ days: 4 })` expanded `off_hours_down` (19:00 IST, `scale -2` → M10 no-op) and `peak_up` (08:00 IST, `scale +2` → M30) with 0 warnings. Tag removed |
 | `T16` | P2 | 3 — Grammar | `sched_snooze_until` temporarily pauses scheduled mutations on a cluster | Pass | 1.0.10 | `sched_snooze_until = 2026-12-13 00.00` | `sched_snooze_until = 2026-12-13 00.00` (Asia_Kolkata) on `test-m10`: `previewUpcomingEvents({ days: 2 })` flagged both Dec 11 and Dec 12 23:00 IST events with `"Cluster snoozed until 2026-12-12T18:30:00.000Z"`. Tag removed |
-| `T17` | P2 | 3 — Grammar | Org-wide `blackoutWindows` in `SCHEDULER_CONFIG` suppresses mutations during window | Not started | — | — | — |
+| `T17` | P2 | 3 — Grammar | Org-wide `blackoutWindows` in `SCHEDULER_CONFIG` suppresses mutations during window | Pass | 1.0.13 | `sched_t17_blackout = scale M20@ONCE 2026-12-11 20.20`; `SCHEDULER_CONFIG.blackoutWindows = [{ start: 2026-12-11T14:40:00Z, end: 2026-12-11T15:00:00Z, reason: "T17 blackout test" }]` | Run `run_1797000300019_4069` (2026-12-11 20:15 IST, deployment `6b1c0a94c794064ae653bd84`): `t17_blackout` on `test-m10` recorded `status: skipped`, `errorMessage: "Active blackout window: T17 blackout test"`, `actionsApplied: 0`. Blackout window and tag then removed (deployment `6b1c0cb3b83439a02c7de8f4`) |
 | `T18` | P1 | 4 — Scaling | Live explicit scale up (`M10` → `M20`) & idempotency lock (2nd run in same bucket = 0 actions) | Not started | — | — | — |
 | `T19` | P1 | 4 — Scaling | Live relative scale (`scale +1` / `scale -1` / `scale down 1`) & scale back to `M10` | Not started | — | — | — |
 | `T20` | P1 | 4 — Scaling | Per-cluster bounds (`sched_min_tier`, `sched_max_tier`) & no-op detection (already at tier) | Not started | — | — | — |
@@ -355,6 +355,7 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-11 20:15 | `T17` | Pass | Blackout window set in `SCHEDULER_CONFIG` (deployment `6b1c0a94c794064ae653bd84`) covering the 20:15 IST run, plus test tag `sched_t17_blackout = scale M20@ONCE 2026-12-11 20.20` on `test-m10`. Run `run_1797000300019_4069` recorded the rule as `skipped` with `Active blackout window: T17 blackout test` and applied 0 actions. Blackout and tag removed afterward (deployment `6b1c0cb3b83439a02c7de8f4`) |
 | 2026-12-11 20:00 | `T43` | Partial Pass | 1.0.13 live (draft `6b1c02e7c794064ae6537aa8`, deployed ~19:35 IST). 19:45 run sent the client-secret reminder to `google_chat`. 20:00 run did not attempt it (day lock present). Chat message text still to be visually confirmed |
 | 2026-12-11 19:30 | `T43`, `T36` | Fail / Pass | First 1.0.12 scheduled run (`run_1796997600030_4702`): the client-secret reminder failed with `Cannot access member 'actionsApplied' of undefined` because the `sendNotifications` dispatcher had no `client_secret_expiry` route. No Chat message and no lock written. The run itself completed (3 clusters scanned, 0 applied, 0 errors) and logs showed separate `runScheduler`, `evaluateAndApplyCluster`, and `sendNotifications` entries (`T36`). Fixed locally with `dispatchNotification` in `src/notifier.js` (119/119 unit tests, bundles rebuilt); redeploy and re-test pending |
 | 2026-12-11 19:28 | `T37`, `T38` | Pass / Pass | Upgrade dry run and live upgrade 1.0.11→1.0.12 (draft `6b1c01628dfc24af6bc37e37`). Read-back: all 5 functions stamp `1.0.12` and match the local bundle; `SCHEDULER_CONFIG` has `clientSecretExpiresAt` `2026-12-18T11:51:07Z` and `clientSecretReminderDays` 30; `dryRun` still `true`; secrets `ATLAS_CLIENT_ID`, `ATLAS_CLIENT_SECRET`, `WEBHOOK_URL` present; trigger `*/15` enabled |
