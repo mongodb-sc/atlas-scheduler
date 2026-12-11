@@ -13,13 +13,13 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 42 |
-| Passed | 13 |
+| Passed | 15 |
 | Partial Pass | 2 (`T10`, `T34`) |
 | Failed | 0 |
 | In progress | 0 |
 | Blocked / N/A | 0 |
-| Not started | 27 |
-| **Coverage** | **13 / 42 passed (31%), 2 partial (36% exercised)** |
+| Not started | 25 |
+| **Coverage** | **15 / 42 passed (36%), 2 partial (40% exercised)** |
 
 ---
 
@@ -65,8 +65,8 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T34` | P2 | 8 — Alerts | Run summary webhook (Google Chat tested; Slack/Teams/Discord/generic untested → max `Partial Pass`) & `webhookMode` | Partial Pass | Google Chat run summary received: `DRY RUN | Bucket 2026-12-11T12:00 | Scanned 3 | Applied 0 | DryRun 1 | Skipped 0 | Errors 0` with the `[DRY_RUN]` line. Slack, Teams, Discord, and generic webhooks are untested |
 | `T35` | P2 | 8 — Alerts | Daily 9 AM 24h digest in `defaultTimezone` + daily idempotency lock (`daily_digest:YYYY-MM-DD`) | Not started | — |
 | `T36` | P1 | 8 — Alerts | 5-function modular delegation (`runScheduler` → `evaluateAndApplyCluster` + `sendNotifications`) | Not started | — |
-| `T37` | P1 | 9 — Upgrade | `npm run upgrade -- --dry-run` (reads bundle version, `Touches Secrets: NO`, `Touches M0 State: NO`) | Not started | — |
-| `T38` | P1 | 9 — Upgrade | `npm run upgrade` (atomic draft, prompts only for missing settings, preserves config/secrets/audit) | Not started | — |
+| `T37` | P1 | 9 — Upgrade | `npm run upgrade -- --dry-run` (reads bundle version, `Touches Secrets: NO`, `Touches M0 State: NO`) | Pass | Verified on 1.0.7→1.0.8 and 1.0.8→1.0.9 dry runs: read installed bundle version, reported diff, `WEBHOOK_URL secret: already configured (preserved)`, `Touches M0 State: NO`, made zero Atlas changes |
+| `T38` | P1 | 9 — Upgrade | `npm run upgrade` (atomic draft, prompts only for missing settings, preserves config/secrets/audit) | Pass | Verified on 1.0.10→1.0.11 (draft `6b1bf8f5c794064ae6531cea`): updated all 5 functions atomically, added missing key `catchUpWindowMinutes: 60` non-destructively to `SCHEDULER_CONFIG`, preserved all existing config keys (`dryRun: true`, `Asia_Kolkata`, `google_chat`), secrets, trigger schedule, and M0 state |
 | `T39` | P3 | 9 — Upgrade | Rollback path (Atlas Deployment History or `git checkout <prev>` + `npm run upgrade`) | Not started | — |
 | `T40` | P0 | 10 — Teardown | Terminate `test-m10` and clean up `scheduler-e2e-test` | Not started | — |
 | `T41` | P0 | 10 — Teardown | Rotate/revoke Org Owner key, exposed webhooks, temporary DB user & `~/.atlas-scheduler-state-uri` | Not started | — |
