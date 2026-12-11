@@ -1,220 +1,338 @@
-# Atlas Scheduler — Manual Live Test Plan
+# Atlas Scheduler — Full Manual Live Test Plan (100% Feature Coverage)
 
-This is the living checklist for live testing against a real MongoDB Atlas organization. Update the **Status** and **Results log** sections as we go. Unit tests (`npm test`) cover the logic; this plan covers what only a live org can prove.
+This is the living end-to-end manual test plan for validating **every feature** of Atlas Scheduler against a real MongoDB Atlas organization, starting from a clean slate.
 
-**Status legend:** `Not started` · `In progress` · `Pass` · `Fail` · `Blocked` · `Skipped`
-
-Test cluster: `test-m10` (dedicated M10) in project `scheduler-e2e-test`, `sched_tz` = `Asia_Kolkata`. Keep credits low and terminate `test-m10` when testing is done.
+**Status legend:** `Not started` · `In progress` · `Pass` · `Fail` · `Blocked` · `N/A`
 
 ---
 
-## Status Summary
+## Overall Progress
 
-| Phase | Area | Status | Evidence |
-|---|---|---|---|
-| Pre | Clean slate and prerequisites | Pass | Test project and `test-m10` created |
-| P0 | Install and cluster discovery | Pass | Installer completed; preview lists clusters; no 403 |
-| P0 | Dry run writes audit, no mutation | Pass | Dry-run audit rows in `atlas_scheduler` |
-| P1.1 | Live scale up (M10 → M20) | Pass | `p1_scale_up` applied 2026-12-10 20:55 UTC (lock written for the 20:45 bucket) |
-| P1.1 | Idempotency lock (second run in same bucket) | Needs confirmation | Lock row exists, but a second same-bucket run was not explicitly recorded |
-| P1.1 | Scale back down to M10 | Not started | No `p1_scale_down` execution recorded yet |
-| P1.2 | Live pause | Pass | `pause` applied 2026-12-10 21:30 UTC (lock written for the 21:30 bucket) |
-| P1.2 | Live resume | Pass | `resume2` applied 2026-12-11 08:45 UTC (14:15 IST); `paused` true → false |
-| P1.2 | Cluster returns to `IDLE` after resume | Needs confirmation | Not yet verified in the Atlas UI |
-| P1.3 | Arbitrary `patch` / named `preset` | Not started | — |
-| P2.1 | Security policy guardrails | Not started | — |
-| P2.2 | Malformed tag fault isolation | Not started | — |
-| P2.3 | Non-destructive in-place upgrade | In progress | Upgrade attempts failed (`parseTimezone` fixed in 1.0.3; bundle-size limit fixed in 1.0.4); not yet deployed |
-| P3 | Webhook notifications | Not started | — |
-| P3 | Cleanup | Not started | — |
-| New | Daily 9 AM 24h digest | Not started | — |
-| New | Google Chat / multi-channel notifications | Not started | — |
-| New | Upgrade prompts for missing settings | Not started | — |
-| New | 5-function modular deployment | Not started | — |
-| New | Automatic ONCE tag cleanup | Not started | — |
+| Metric | Count |
+|---|---|
+| Total test cases | 41 |
+| Passed | 0 |
+| Failed | 0 |
+| In progress | 0 |
+| Blocked / N/A | 0 |
+| Not started | 41 |
+| **Coverage** | **0 / 41 (0%)** |
 
 ---
 
-## Before You Start
+## Master Checklist
 
-1. Confirm the repo is on the latest commit you intend to test: `git log -1 --oneline`.
-2. Create one install-time Programmatic API key with **Organization Owner**. Restrict its access list to your current public IP. This key stays on your machine and is never stored in Atlas Secrets. Rotate it after testing.
-3. Create a separate project `scheduler-e2e-test` with one dedicated **M10** named `test-m10`. Pause, resume, and scale only work on dedicated clusters, so the free M0 cannot be the test target.
-4. Do **not** create the runtime Service Account yourself. Installer option `[1]` creates `atlas-scheduler-runtime` (Organization Read Only) and mints its secret.
+| ID | Phase | Test Case | Status | Evidence / Notes |
+|---|---|---|---|---|
+| `T01` | 0 — Clean Slate | Remove previous `atlas-scheduler` project, M0, and old runtime Service Accounts / keys | Not started | — |
+| `T02` | 0 — Clean Slate | Create IP-restricted Org Owner key + `scheduler-e2e-test` project with M10 `test-m10` | Not started | — |
+| `T03` | 0 — Clean Slate | Local pre-flight: `npm test` (all pass) & `npm run build` (all 5 bundles < 100k chars) | Not started | — |
+| `T04` | 1 — Install | Run `npm run install:atlas` (M0-filtered region, OAuth2 `[1]`, timezone, webhook, outbound IPs) | Not started | — |
+| `T05` | 1 — Install | Verify Atlas resources: project, M0 `scheduler-state`, 5 functions, Values, Secrets, `*/15` trigger | Not started | — |
+| `T06` | 1 — Install | Least-privilege RBAC: grant `Project Cluster Manager` on `scheduler-e2e-test` only | Not started | — |
+| `T07` | 1 — Install | Org discovery & scope filters (`previewUpcomingEvents` lists `test-m10`, excludes `atlas-scheduler`, no 403) | Not started | — |
+| `T08` | 1 — Install | Secret redaction: zero API keys, OAuth tokens, or webhook URLs in logs or M0 docs | Not started | — |
+| `T09` | 2 — Dry Run | Global `dryRun: true`: preview diff + `runScheduler` writes `dry_run` audit, cluster untouched | Not started | — |
+| `T10` | 2 — Dry Run | Per-cluster `sched_dry_run` (`true`/`false`) & `sched_enabled = false` kill-switch | Not started | — |
+| `T11` | 2 — Dry Run | `getAuditHistory` filters (`days`, `projectId`, `clusterName`, `status`) & M0 TTL indexes | Not started | — |
+| `T12` | 2 — Dry Run | Pure-JS Timezone & DST (`Asia_Kolkata`, `America_New_York`, `UTC+05.30`, `outputTimezone`) | Not started | — |
+| `T13` | 3 — Grammar | All schedule types (`DAILY`, `MON-FRI`, `SAT+SUN`, `DOM`, `ONCE` + trailing TZ) in preview | Not started | — |
+| `T14` | 3 — Grammar | Precedence: `ONCE` overrides recurring; inline tag overrides `sched_preset` | Not started | — |
+| `T15` | 3 — Grammar | Named profile presets (`sched_preset` referencing `SCHEDULER_PRESETS`) | Not started | — |
+| `T16` | 3 — Grammar | `sched_snooze_until` temporarily pauses scheduled mutations on a cluster | Not started | — |
+| `T17` | 3 — Grammar | Org-wide `blackoutWindows` in `SCHEDULER_CONFIG` suppresses mutations during window | Not started | — |
+| `T18` | 4 — Scaling | Live explicit scale up (`M10` → `M20`) & idempotency lock (2nd run in same bucket = 0 actions) | Not started | — |
+| `T19` | 4 — Scaling | Live relative scale (`scale +1` / `scale -1` / `scale down 1`) & scale back to `M10` | Not started | — |
+| `T20` | 4 — Scaling | Per-cluster bounds (`sched_min_tier`, `sched_max_tier`) & no-op detection (already at tier) | Not started | — |
+| `T21` | 4 — Scaling | Compute auto-scaling (`autoscale M10-M30`, `autoscale off`), `disk`, `nodes`, `region` filter | Not started | — |
+| `T22` | 4 — Scaling | Analytics-only tier scaling (`scale analytics M20` / `scale analytics +1` or 0-node skip) | Not started | — |
+| `T23` | 4 — Scaling | Dedicated Atlas Search node scaling (`scale search +1` / `scale search_nodes`) | Not started | — |
+| `T24` | 5 — Lifecycle | Live `pause` (`ONCE ...@pause`) & paused-cluster guardrail (scale/patch while paused skipped) | Not started | — |
+| `T25` | 5 — Lifecycle | Live `resume` (`ONCE ...@resume`) & verify cluster returns to `IDLE` | Not started | — |
+| `T26` | 5 — Lifecycle | Post-resume 60-minute pause cooldown handled gracefully without crashing run | Not started | — |
+| `T27` | 5 — Lifecycle | Arbitrary dot-path `patch` (e.g., `diskWarmingMode` / `backupEnabled`) & named `preset` | Not started | — |
+| `T28` | 6 — Cleanup | `autoCleanupOneTimeTags: true` removes expired `sched_*` `ONCE` tags on `IDLE` cluster, keeps others | Not started | — |
+| `T29` | 6 — Cleanup | `autoCleanupOneTimeTags: false` preserves expired `ONCE` tags (Terraform/IaC mode) | Not started | — |
+| `T30` | 7 — Security | `blockedPatchPaths` (`terminationProtectionEnabled false`, `paused` in patch, disabling backups) | Not started | — |
+| `T31` | 7 — Security | Spend caps block `scale M200` (> `maxInstanceSize`) and `disk 4096` (> `maxDiskSizeGB`) | Not started | — |
+| `T32` | 7 — Security | `protectedTags` (`environment: production`) blocks `pause` (`block_pause`) & all (`block_all`) | Not started | — |
+| `T33` | 7 — Security | Malformed tag fault isolation (`sched_broken = NOT_A_VALID_RULE` warns; valid rules still run) | Not started | — |
+| `T34` | 8 — Alerts | Run summary webhook (Google Chat / Slack / Teams / Discord / generic) & `webhookMode` | Not started | — |
+| `T35` | 8 — Alerts | Daily 9 AM 24h digest in `defaultTimezone` + daily idempotency lock (`daily_digest:YYYY-MM-DD`) | Not started | — |
+| `T36` | 8 — Alerts | 5-function modular delegation (`runScheduler` → `evaluateAndApplyCluster` + `sendNotifications`) | Not started | — |
+| `T37` | 9 — Upgrade | `npm run upgrade -- --dry-run` (reads bundle version, `Touches Secrets: NO`, `Touches M0 State: NO`) | Not started | — |
+| `T38` | 9 — Upgrade | `npm run upgrade` (atomic draft, prompts only for missing settings, preserves config/secrets/audit) | Not started | — |
+| `T39` | 9 — Upgrade | Rollback path (Atlas Deployment History or `git checkout <prev>` + `npm run upgrade`) | Not started | — |
+| `T40` | 10 — Teardown | Terminate `test-m10` and clean up `scheduler-e2e-test` | Not started | — |
+| `T41` | 10 — Teardown | Rotate/revoke Org Owner key, exposed webhooks, temporary DB user & `~/.atlas-scheduler-state-uri` | Not started | — |
 
 ---
 
-## P0 — Install and Prove the Scheduler Can See Clusters
+## Phase 0 — Clean Slate & Prerequisites
 
-Run from the repo root:
+### `T01` — Clean previous installation
+1. In Atlas UI, open any existing `atlas-scheduler` project.
+2. Terminate `scheduler-state` (and any other clusters in that project), then delete the project.
+3. Under Organization → Access Manager, revoke any old `atlas-scheduler-runtime*` Service Accounts and old install-time API keys.
+- **Pass:** No `atlas-scheduler` project or stale `atlas-scheduler-runtime` Service Account exists.
 
+### `T02` — Create install-time key & test cluster
+1. Create a Programmatic API Key with **Organization Owner** and add **only your laptop's current public IP** to its IP Access List. (Never stored in Atlas Secrets.)
+2. Create project `scheduler-e2e-test` with one dedicated **M10** cluster named `test-m10` (e.g., AWS `AP_SOUTH_1`).
+- **Pass:** `test-m10` is `IDLE`.
+
+### `T03` — Local pre-flight
 ```bash
+git log -1 --oneline
 npm test
 npm run build
+```
+- **Pass:** All unit tests pass with 0 failures; all 5 bundles in `atlas-app/functions/*.js` build under 100,000 characters.
+
+---
+
+## Phase 1 — Automated Installation & Discovery
+
+### `T04` — Run `npm run install:atlas`
+Run from repo root:
+```bash
 npm run install:atlas
 ```
+At the prompts:
+- Organization ID + Org Owner Public & Private keys
+- Cloud provider & an M0-capable region
+- Runtime auth: `[1]` (Create new OAuth2 Service Account `atlas-scheduler-runtime`)
+- Default timezone (e.g., `Asia_Kolkata` or `UTC`)
+- Notification channel (Slack / Google Chat / Teams / Discord / Generic / Skip)
+- Confirm outbound IP addresses are displayed with the official MongoDB docs link and bulk-added to the Service Account.
+- **Pass:** Installer exits `0` after deploying in a single atomic draft and verifying all resources.
 
-At the prompts: Organization ID, the Org Owner public and private keys, cloud provider, an M0-capable region, runtime auth `[1]`, default timezone, and notification channel (or `Skip`).
+### `T05` — Verify Atlas resources
+In Atlas UI → `atlas-scheduler` project:
+- M0 cluster `scheduler-state` is `IDLE` and linked as `mongodb-atlas`.
+- 5 functions exist: `runScheduler`, `evaluateAndApplyCluster`, `sendNotifications`, `previewUpcomingEvents`, `getAuditHistory`.
+- Values exist: `ATLAS_ORG_ID`, `SCHEDULER_CONFIG` (`dryRun: true`, `windowMinutes: 15`, `autoCleanupOneTimeTags: true`), `SCHEDULER_PRESETS`, `SCHEDULER_VERSION`.
+- Secrets exist: `ATLAS_CLIENT_ID`, `ATLAS_CLIENT_SECRET` (and `WEBHOOK_URL` if configured).
+- Trigger `atlasTagSchedulerTrigger` is enabled on `*/15 * * * *`.
+- **Pass:** All resources present and match expected values.
 
-The installer waits for `scheduler-state` to reach `IDLE`, deploys inside one draft, and verifies that functions, trigger, values, and secrets exist. It also bulk-adds that region's Atlas Functions outbound IPs to the Service Account. If that fails, the process exits with code 1 and prints a `curl` command. Run it before continuing. Do **not** disable "Require IP Access List" and do **not** use `0.0.0.0/0`.
+### `T06` — Least-privilege RBAC
+Grant `atlas-scheduler-runtime` **Project Cluster Manager** on `scheduler-e2e-test` only (via `npm run grant-projects` or Atlas UI).
+- **Pass:** Service Account has `Organization Read Only` at org level and `Project Cluster Manager` only on `scheduler-e2e-test`.
 
-**Then, in Atlas:**
-1. Confirm project `atlas-scheduler`, M0 `scheduler-state`, the Triggers app, the functions, values `ATLAS_ORG_ID`, `SCHEDULER_CONFIG` (`dryRun: true`), `SCHEDULER_PRESETS`, `SCHEDULER_VERSION`, the secrets, and the trigger `atlasTagSchedulerTrigger`.
-2. On project `scheduler-e2e-test` **only**, invite `atlas-scheduler-runtime` with **Project Cluster Manager**.
-3. In the Function console, run `previewUpcomingEvents` with `exports({ days: 7 })`.
+### `T07` — Org discovery & scope filters
+In Atlas UI → Functions → `previewUpcomingEvents`, run:
+```js
+exports({ days: 7 })
+```
+- **Pass:** Returns JSON with `summary.clustersScanned >= 1`, includes `test-m10`, automatically excludes `atlas-scheduler` M0, and returns no `403`.
 
-**Pass:** JSON returns, `summary.clustersScanned` ≥ 1, and no 403. This proves OAuth, the IP access list, and org listing.
-
----
-
-## P0 — Dry Run Writes Audit State and Does Not Change the Cluster
-
-On `test-m10`, add tags. Use a time 5–10 minutes ahead that falls in the current or next 15-minute window (`00`, `15`, `30`, or `45`):
-
-| Key | Value |
-|---|---|
-| `sched_tz` | `Asia_Kolkata` |
-| `sched_test_scale` | `ONCE 2026-12-11 HH.MM@scale M20` |
-
-1. Run `previewUpcomingEvents` with `exports({ days: 7 })`. `test-m10` should show an M10 → M20 diff.
-2. During that window, run `runScheduler` with `exports({})`, or wait for the trigger.
-3. Run `getAuditHistory` with `exports({ days: 1 })`.
-
-**Pass:** `test-m10` is still M10. Audit history has one run and one execution with status `dry_run`, stored in `atlas_scheduler` on `scheduler-state`.
-
----
-
-## P1 — Live Mutations
-
-Enable live mutations: in Atlas → `atlas-scheduler` → **Triggers → Values → `SCHEDULER_CONFIG`**, set `"dryRun": false`, save, and deploy.
-
-> Pick an `HH.MM` inside the **current** 15-minute bucket. For example, if it is 02:08, use `02.05` so it falls in the 02:00–02:15 bucket.
-
-### P1.1 — Live Scale Up, Idempotency, and Scale Back Down
-
-1. Set on `test-m10`:
-   - `sched_tz` = `Asia_Kolkata`
-   - `sched_p1_scale_up` = `ONCE 2026-12-11 HH.MM@scale M20`
-   - Remove any old `sched_test_*` tags.
-2. Run `runScheduler` (`exports({})`) **twice** in the same bucket.
-   - **Run 1:** `actionsApplied: 1`; `test-m10` goes to Updating (M10 → M20).
-   - **Run 2:** `actionsApplied: 0`; blocked by the `locks` collection.
-3. Run `getAuditHistory` (`exports({ days: 1 })`) and confirm an `applied` execution.
-4. Once `test-m10` is `IDLE`, scale back to M10: replace the tag with `sched_p1_scale_down` = `ONCE 2026-12-11 HH.MM@scale M10`, then run `runScheduler`.
-
-### P1.2 — Live Pause and Resume
-
-Wait until `test-m10` is `IDLE`, then:
-1. Set `sched_p1_pause` = `ONCE 2026-12-11 HH.MM@pause` and run `runScheduler`. **Verify:** `actionsApplied: 1`; the cluster pauses.
-2. Once it shows **Paused**, set `sched_p1_resume` = `ONCE 2026-12-11 HH.MM@resume` and run `runScheduler`. **Verify:** `actionsApplied: 1`; the cluster resumes.
-
-> Atlas enforces about a 60-minute cooldown before a resumed cluster can be paused again.
-
-### P1.3 — Arbitrary `patch` and Named `preset`
-
-Wait until `test-m10` is `IDLE`, then choose one:
-- Inline patch: `sched_p1_patch` = `ONCE 2026-12-11 HH.MM@patch backupEnabled true`
-- Named preset: `sched_p1_preset` = `ONCE 2026-12-11 HH.MM@preset enable_pitr`
-
-Run `runScheduler` and confirm the setting in the Atlas UI.
-
-> Note: `enable_pitr` was removed from the shipped `SCHEDULER_PRESETS` (commit `cc2e981`). Use an inline `patch` or a preset you define yourself.
+### `T08` — Secret redaction
+Inspect Atlas Function Logs for `previewUpcomingEvents` and `runScheduler`, and inspect `atlas_scheduler` documents.
+- **Pass:** Zero API keys, OAuth tokens, client secrets, or webhook URLs appear anywhere.
 
 ---
 
-## P2 — Guardrails, Bad Tags, and Upgrade
+## Phase 2 — Dry-Run, Preview & Audit State
 
-### P2.1 — Security Policy Guardrails
+### `T09` — Global `dryRun: true`
+On `test-m10`, add:
+- `sched_tz` = `Asia_Kolkata`
+- `sched_test_scale` = `ONCE YYYY-MM-DD HH.MM@scale M20` (pick a time in the current 15-min bucket)
 
-Keep `sched_tz` = `Asia_Kolkata`, remove the P1 rule tags, and add:
+1. Run `previewUpcomingEvents({ days: 7 })` → verify M10 → M20 diff.
+2. Run `runScheduler({})`.
+3. Run `getAuditHistory({ days: 1 })`.
+- **Pass:** `test-m10` stays `M10`; `runs` and `executions` record `status: "dry_run"`.
 
-| Tag Key | Tag Value | Expected Result |
-|---|---|---|
-| `sched_block_term` | `ONCE 2026-12-11 HH.MM@patch terminationProtectionEnabled false` | **Blocked** (`blockedPatchPaths`) |
-| `sched_block_spend` | `ONCE 2026-12-11 HH.MM@scale M200` | **Blocked** (above `maxInstanceSize: "M80"`) |
-| `environment` | `production` | Marks the cluster as protected (`protectedTags`) |
-| `sched_block_prod` | `ONCE 2026-12-11 HH.MM@pause` | **Blocked** (protected cluster) |
+### `T10` — Per-cluster `sched_dry_run` & `sched_enabled`
+1. Set `sched_enabled` = `false` on `test-m10` → run `previewUpcomingEvents({ days: 7 })` → verify `test-m10` produces 0 events.
+2. Remove `sched_enabled`, set `sched_dry_run` = `true` (later, after global `dryRun` is `false`, verify it still dry-runs this cluster).
+- **Pass:** Kill-switch and per-cluster dry-run override work as expected.
 
-1. Run `previewUpcomingEvents` (`exports({ days: 1 })`). **Verify:** warnings or blocks are reported.
-2. Run `runScheduler` (`exports({})`). **Verify:** `actionsApplied: 0`, `test-m10` is untouched, and `getAuditHistory` records the skip reasons.
-3. Remove `environment: production` and the three `sched_block_*` tags.
+### `T11` — `getAuditHistory` filters & M0 TTL indexes
+Run `getAuditHistory` with filters:
+```js
+exports({ days: 1, clusterName: "test-m10", status: "dry_run" })
+```
+Check indexes on `atlas_scheduler.runs`, `executions`, `locks`.
+- **Pass:** Filtered results match; TTL indexes exist (`runs`/`executions`: 90d, `locks`: 7d).
 
-### P2.2 — Malformed Tag Fault Isolation
+### `T12` — Pure-JS Timezone & DST
+Test `sched_tz` with `Asia_Kolkata`, `America_New_York`, and `UTC+05.30`, and run `previewUpcomingEvents({ days: 7, outputTimezone: "Asia_Kolkata" })`.
+- **Pass:** Local timestamps and UTC conversions are accurate without `Intl`.
 
-Add:
+---
 
-| Tag Key | Tag Value |
-|---|---|
-| `sched_broken` | `NOT_A_VALID_RULE` |
-| `sched_valid` | `DAILY 23.00@scale M20` |
+## Phase 3 — Schedule Grammar, Precedence & Control Tags
 
-1. Run `previewUpcomingEvents` (`exports({ days: 7 })`).
-2. **Verify:** `warnings` has a clear parse warning for `sched_broken`, and `sched_valid` still appears in `events`.
+### `T13` — All schedule types
+Add tags covering `DAILY`, `MON-FRI`, `SAT+SUN`, `DOM 1+15`, and `ONCE YYYY-MM-DD HH.MM UTC`. Run `previewUpcomingEvents({ days: 35 })`.
+- **Pass:** All 5 schedule types appear at their expected dates/times.
 
-### P2.3 — Non-Destructive In-Place Upgrade
+### `T14` — Precedence rules
+Add a recurring rule and a `ONCE` rule targeting the same bucket; also add a `sched_preset` and an inline rule of the same action type.
+- **Pass:** `ONCE` overrides recurring in the same bucket; inline tag overrides `sched_preset`.
 
-From the local repo:
+### `T15` — Named profile presets (`sched_preset`)
+Set `sched_preset` = `weekday_scale` (or another profile in `SCHEDULER_PRESETS`) and run `previewUpcomingEvents({ days: 7 })`.
+- **Pass:** Profile rules expand and appear with `source: "preset:..."`.
 
+### `T16` — `sched_snooze_until`
+Set `sched_snooze_until` to 1 hour in the future (in `sched_tz`) alongside a matching rule. Run `previewUpcomingEvents` and `runScheduler`.
+- **Pass:** Mutations are suppressed until the snooze timestamp passes.
+
+### `T17` — Org-wide `blackoutWindows`
+Add a `blackoutWindows` entry in `SCHEDULER_CONFIG` covering the current time. Run `runScheduler`.
+- **Pass:** Mutations are suppressed during the blackout window with a clear reason. Remove the blackout window afterward.
+
+---
+
+## Phase 4 — Live Mutations: Scaling
+
+> **Switch to live mode:** In Atlas UI → Triggers → Values → `SCHEDULER_CONFIG`, set `"dryRun": false`, Save, and Deploy.
+
+### `T18` — Live explicit scale up & idempotency lock
+1. Set `sched_p1_scale_up` = `ONCE YYYY-MM-DD HH.MM@scale M20` (current 15-min bucket).
+2. Run `runScheduler({})` **twice** in the same bucket.
+- **Pass:** Run 1: `actionsApplied: 1`, `test-m10` scales `M10` → `M20`. Run 2: `actionsApplied: 0` (blocked by `locks`).
+
+### `T19` — Live relative scale & scale back to `M10`
+Once `test-m10` is `IDLE` at `M20`:
+1. Set `sched_p1_rel_down` = `ONCE YYYY-MM-DD HH.MM@scale -1` (or `scale down 1`).
+2. Run `runScheduler({})`.
+- **Pass:** `test-m10` scales `M20` → `M10`.
+
+### `T20` — Per-cluster scale bounds & no-op detection
+1. On `M10`, set `sched_min_tier` = `M10`, `sched_max_tier` = `M20`, and `ONCE ...@scale M30` → verify clamped/blocked at `M20`.
+2. On `M10`, set `ONCE ...@scale M10` → run `runScheduler({})`.
+- **Pass:** No-op detected; skipped without sending an unnecessary `PATCH`.
+
+### `T21` — Auto-scaling, disk, nodes & region filter
+Test `scale M10;autoscale M10-M30`, `scale M10;autoscale off`, `disk`, `nodes`, and `region` filter (verify diff in `previewUpcomingEvents` and apply `autoscale M10-M30` → `autoscale off` live on `test-m10`).
+- **Pass:** Auto-scaling toggles cleanly and returns to off.
+
+### `T22` — Analytics-only tier scaling
+Test `scale analytics M20` / `scale analytics +1`.
+- **Pass:** Applies to active analytics nodes (`nodeCount > 0`), or warns/skips cleanly when no analytics nodes exist.
+
+### `T23` — Dedicated Atlas Search node scaling
+Test `scale search +1` / `scale search_nodes` (mark `N/A` if no dedicated Search nodes are provisioned on `test-m10`).
+- **Pass:** Scales Search deployment via `/search/deployment`, or marked `N/A`.
+
+---
+
+## Phase 5 — Live Mutations: Pause, Resume & Patch
+
+### `T24` — Live pause & paused-cluster guardrail
+1. On `IDLE` `test-m10`, set `sched_pause` = `ONCE YYYY-MM-DD HH.MM@pause` and run `runScheduler({})`.
+2. Once **Paused**, add a `scale M20` rule for the current bucket and run `runScheduler({})`.
+- **Pass:** Cluster pauses; scaling while paused is skipped with a warning.
+
+### `T25` — Live resume & return to `IDLE`
+Set `sched_resume` = `ONCE YYYY-MM-DD HH.MM@resume` and run `runScheduler({})`.
+- **Pass:** `actionsApplied: 1`; `test-m10` resumes and reaches `IDLE` in Atlas UI.
+
+### `T26` — Post-resume 60-minute pause cooldown
+Within 60 minutes of resuming, trigger a `pause` rule on `test-m10`.
+- **Pass:** Atlas cooldown error is caught, logged/audited cleanly, and does not crash the run.
+
+### `T27` — Arbitrary dot-path `patch` & named `preset`
+1. Set `ONCE ...@patch diskWarmingMode FULLY_WARMED` (or `patch backupEnabled true`) and run `runScheduler({})`.
+2. Define a custom patch preset in `SCHEDULER_PRESETS` and trigger `ONCE ...@preset <name>`.
+- **Pass:** Both apply and are reflected in Atlas UI.
+
+---
+
+## Phase 6 — Automatic `ONCE` Tag Cleanup
+
+### `T28` — `autoCleanupOneTimeTags: true`
+Leave an expired `sched_*` `ONCE` tag alongside a non-scheduler tag (e.g., `owner: qa`) on `IDLE` `test-m10`. Run `runScheduler({})` with `dryRun: false`.
+- **Pass:** Expired `sched_*` `ONCE` tag is removed automatically; `owner: qa` and active recurring `sched_*` tags remain.
+
+### `T29` — `autoCleanupOneTimeTags: false`
+Set `autoCleanupOneTimeTags: false` in `SCHEDULER_CONFIG`, leave an expired `sched_*` `ONCE` tag, and run `runScheduler({})`.
+- **Pass:** Expired `ONCE` tag is NOT removed. Restore `autoCleanupOneTimeTags: true` afterward.
+
+---
+
+## Phase 7 — Security Guardrails & Fault Isolation
+
+### `T30` — `blockedPatchPaths` & `blockDisablingBackups`
+Add tags for `patch terminationProtectionEnabled false`, `patch paused true`, and `patch backupEnabled false`. Run `previewUpcomingEvents` and `runScheduler`.
+- **Pass:** All blocked by security policy; `actionsApplied: 0`.
+
+### `T31` — Spend caps (`maxInstanceSize`, `maxDiskSizeGB`)
+Add `ONCE ...@scale M200` and `ONCE ...@scale M10;disk 4096`. Run `previewUpcomingEvents` and `runScheduler`.
+- **Pass:** Both blocked; `test-m10` untouched.
+
+### `T32` — `protectedTags`
+Add `environment` = `production` + a `pause` rule on `test-m10`.
+1. With `protectedTagMode: "block_pause"`, verify `pause` is blocked.
+2. With `protectedTagMode: "block_all"`, verify `scale` is also blocked.
+3. Remove `environment: production` afterward.
+- **Pass:** Protected cluster guardrails block as configured.
+
+### `T33` — Malformed tag fault isolation
+Add `sched_broken` = `NOT_A_VALID_RULE` alongside `sched_valid` = `DAILY 23.00@scale M20`. Run `previewUpcomingEvents({ days: 7 })`.
+- **Pass:** Clear parse warning for `sched_broken`; `sched_valid` still evaluates normally.
+
+---
+
+## Phase 8 — Multi-Channel Notifications & Daily 9 AM Digest
+
+### `T34` — Run summary webhook & `webhookMode`
+Configure an `https://` `WEBHOOK_URL` (e.g., Google Chat or Slack) and test `webhookMode: "actions_and_errors"`, `"all"`, `"errors_only"`, and `"off"`.
+- **Pass:** Formatted summary arrives in the configured channel when expected and stays silent when suppressed.
+
+### `T35` — Daily 9 AM 24-hour digest
+Set `dailyDigestEnabled: true`, `dailyDigestHour` to the current local hour in `defaultTimezone`, and run `runScheduler({})` **twice** in that hour.
+- **Pass:** Run 1 sends a 24-hour upcoming-events digest and writes `daily_digest:YYYY-MM-DD` lock. Run 2 sends no duplicate digest. Restore `dailyDigestHour: 9`.
+
+### `T36` — 5-function modular delegation
+Inspect Atlas Triggers → Logs after a `runScheduler` run.
+- **Pass:** Separate log entries appear for `runScheduler`, `evaluateAndApplyCluster`, and `sendNotifications`, all redacted.
+
+---
+
+## Phase 9 — Non-Destructive In-Place Upgrade & Rollback
+
+### `T37` — Upgrade dry run
 ```bash
 npm run upgrade -- --dry-run
+```
+- **Pass:** Prints installed version from `runScheduler`, target version, `Touches Secrets: NO`, `Touches M0 State: NO`, and function plan.
+
+### `T38` — Live in-place upgrade
+```bash
 npm run upgrade
 ```
+- **Pass:** Prompts only for missing settings, deploys atomically in one draft, preserves `dryRun: false`, existing Secrets, and all M0 audit history.
 
-**Verify on the dry run:** the installed version is read from the deployed `runScheduler` bundle; `Touches Secrets: NO`; `Touches M0 State: NO`; `SCHEDULER_CONFIG: NOT rewritten` (or the list of new keys to be added).
-
-**Verify after the real upgrade:**
-- `SCHEDULER_CONFIG.dryRun` is still `false`.
-- `previewUpcomingEvents({ days: 7 })` still works.
-- `getAuditHistory({ days: 1 })` still returns earlier audit rows.
-- The upgrade prompts only for missing settings (`defaultTimezone`, `WEBHOOK_URL`), and the five functions are updated or created in one draft.
+### `T39` — Rollback path
+Verify rollback via Atlas Triggers Deployment History (or `git checkout <prev>` + `npm run upgrade`).
+- **Pass:** Previous version restores cleanly without data loss.
 
 ---
 
-## P3 — Notifications and Cleanup
+## Phase 10 — Cleanup & Post-Test Security
 
-1. **Webhook (generic):** Add an `https://` webhook (Slack, Google Chat, Teams, Discord, or webhook.site). Confirm one summary per run.
-2. **Daily 9 AM digest:** Set `defaultTimezone` and confirm a digest arrives at 09:00 local time listing the next 24 hours of events. Confirm it sends only once per day.
-3. **Legacy auth (optional):** Reinstall with runtime auth `[3]` (API key pair) only if you need that path.
-4. **Cleanup:**
-   - Terminate `test-m10`.
-   - Rotate the install-time Org Owner key and delete it.
-   - Delete the read-only state-DB user (if created) and its IP access entry.
-   - Leave the `atlas-scheduler` M0 in place if you want the audit history.
+### `T40` — Terminate test cluster
+Terminate `test-m10` and delete `scheduler-e2e-test` (leave `atlas-scheduler` M0 only if you want to keep audit history).
+- **Pass:** Zero billable clusters left running.
 
----
-
-## New Features Since the Original Plan (to Be Tested)
-
-| ID | Feature | Test | Status |
-|---|---|---|---|
-| N1 | Automatic ONCE tag cleanup (`autoCleanupOneTimeTags: true`) | After a ONCE tag expires and the cluster is `IDLE`, confirm the tag is removed. Non-`sched_*` tags stay. | Not started |
-| N2 | 15-minute cadence (`windowMinutes: 15`, `*/15` trigger) | Confirm the trigger schedule in Atlas and that runs land on `:00`, `:15`, `:30`, `:45`. | Not started |
-| N3 | Daily 9 AM digest in `defaultTimezone` | Confirm one digest per day at 09:00 local, listing events in the next 24 hours. | Not started |
-| N4 | Google Chat channel (auto-detected) | Set a Google Chat webhook; confirm run summary and digest formatting. | Not started |
-| N5 | Upgrade prompts for missing settings | On an existing install, run `npm run upgrade` and confirm it only prompts for `defaultTimezone` and the notification channel. | Not started |
-| N6 | 5-function modular deployment | Confirm `evaluateAndApplyCluster` and `sendNotifications` exist; `runScheduler` delegates per-cluster work. Check `execution` logs per function. | Not started |
-| N7 | Redacted logs | Confirm `safeLog` output and `atlas_scheduler` documents contain no API keys, tokens, or webhook URLs. | Not started |
-| N8 | Bundle size under 100,000 chars | `npm run build` reports each bundle under the limit. | Pass (build check) |
+### `T41` — Rotate credentials & clean local files
+1. Revoke/delete the install-time Org Owner API key.
+2. Rotate any webhook URLs that were exposed in terminal output.
+3. Delete any temporary read-only state-DB user, its IP access entry, and `~/.atlas-scheduler-state-uri`.
+- **Pass:** No stale credentials remain locally or in Atlas.
 
 ---
 
 ## Results Log
 
-Add one line per test session. Newest first.
+Add one line per completed test or session (newest first).
 
-| Date (IST) | Test | Result | Notes |
+| Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
-| 2026-12-11 14:15 | P1.2 resume (`resume2`) | Pass | Applied at 08:45 UTC; `paused` true → false |
-| 2026-12-10 21:30 | P1.2 pause (`pause`) | Pass | Applied at 21:30 UTC |
-| 2026-12-10 20:55 | P1.1 scale up (`p1_scale_up`) | Pass | Applied at 20:55 UTC after PATCH payload fix (commit `cfe76ef`) |
-| 2026-12-10 | P0 install, preview, and dry run | Pass | Preview and dry-run audit confirmed |
-
----
-
-## Troubleshooting Notes
-
-- **Install fails:** paste the full `Install failed:` message.
-- **`PATCH` returns 400 on `replicationSpecs` (`diskIOPS`):** `patchBuilder` must strip read-only and 0-node fields (fixed in `cfe76ef`).
-- **Upgrade fails with "function source can only be at most 100000 characters":** fixed in 1.0.4 and split into modular functions in 1.0.5. Rebuild with `npm run build` and retry.
-- **Cluster not resuming:** check that the tag was added before the bucket fired. ONCE rules match only inside their 15-minute window.
-- **Rule did not fire:** check the window and timezone. A run only evaluates its own bucket.
+| — | — | — | Fresh run not started yet |
