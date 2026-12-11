@@ -13,12 +13,12 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 41 |
-| Passed | 2 |
+| Passed | 3 |
 | Failed | 0 |
-| In progress | 1 |
+| In progress | 0 |
 | Blocked / N/A | 0 |
 | Not started | 38 |
-| **Coverage** | **2 / 41 (5%)** (`T02` in progress) |
+| **Coverage** | **3 / 41 (7%)** |
 
 ---
 
@@ -29,7 +29,7 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | ID | Priority | Phase | Test Case | Status | Evidence / Notes |
 |---|---|---|---|---|---|
 | `T01` | P0 | 0 — Clean Slate | Remove previous `atlas-scheduler` project, M0, and old runtime Service Accounts / keys | Pass | No `atlas-scheduler` project in org `APAC-Demo`. Leftover Service Account `atlas-scheduler-runtime` deleted (approved, HTTP 204). No service accounts remain |
-| `T02` | P0 | 0 — Clean Slate | Create IP-restricted Org Owner key + `scheduler-e2e-test` project with M10 `test-m10` | In progress | Project `scheduler-e2e-test` (`6b1bdad228fdc80003e44e1f`) created. `test-m10` M10 AWS `AP_SOUTH_1` accepted, `CREATING`. Org `apiAccessListRequired` turned on (verified). Used existing `ajay-local-api-key` (IP-restricted to `104.30.164.1`) |
+| `T02` | P0 | 0 — Clean Slate | Create IP-restricted Org Owner key + `scheduler-e2e-test` project with M10 `test-m10` | Pass | Project `scheduler-e2e-test` (`6b1bdad228fdc80003e44e1f`), `test-m10` M10 AWS `AP_SOUTH_1` reached `IDLE`. Org `apiAccessListRequired` on. Key `ajay-local-api-key` (IP-restricted) |
 | `T03` | P0 | 0 — Clean Slate | Local pre-flight: `npm test` (all pass) & `npm run build` (all 5 bundles < 100k chars) | Pass | `92/92` passing; max bundle 91,129 chars |
 | `T04` | P0 | 1 — Install | Run `npm run install:atlas` (M0-filtered region, OAuth2 `[1]`, timezone, webhook, outbound IPs) | Not started | — |
 | `T05` | P0 | 1 — Install | Verify Atlas resources: project, M0 `scheduler-state`, 5 functions, Values, Secrets, `*/15` trigger | Not started | — |
@@ -339,6 +339,7 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-11 16:58 | `T02` | Pass | `test-m10` reached `IDLE` (M10, AWS `AP_SOUTH_1`, MongoDB 9.0.9) |
 | 2026-12-11 16:55 | `T01` | Pass | Deleted leftover Service Account `atlas-scheduler-runtime` (approved). No service accounts remain in `APAC-Demo` |
 | 2026-12-11 16:50 | `T01`, `T02` | Partial / In progress | Read-only inventory of `APAC-Demo`. Org `apiAccessListRequired` set to `true` (approved). Created project `scheduler-e2e-test` and cluster `test-m10` (M10, AWS `AP_SOUTH_1`, `CREATING`). Atlas CLI session expired, so project and cluster were created via Admin API with the same key |
 | 2026-12-11 16:30 | `T03` | Pass | `92/92` unit tests passing; all 5 bundles built under 100,000 chars (max 91,129) |
