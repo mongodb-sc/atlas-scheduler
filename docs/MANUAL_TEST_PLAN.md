@@ -28,12 +28,12 @@ This is the living end-to-end manual test plan for validating **every feature** 
 
 | ID | Priority | Phase | Test Case | Status | Evidence / Notes |
 |---|---|---|---|---|---|
-| `T01` | P0 | 0 — Clean Slate | Remove previous `atlas-scheduler` project, M0, and old runtime Service Accounts / keys | Pass | No `atlas-scheduler` project in org `APAC-Demo`. Leftover Service Account `atlas-scheduler-runtime` deleted (approved, HTTP 204). No service accounts remain |
+| `T01` | P0 | 0 — Clean Slate | Remove previous `atlas-scheduler` project, M0, and old runtime Service Accounts / keys | In progress | Restart from scratch (approved). `scheduler-state` M0 deleting, old runtime SA deleted. `atlas-scheduler` project deletion pending the M0 finishing |
 | `T02` | P0 | 0 — Clean Slate | Create IP-restricted Org Owner key + `scheduler-e2e-test` project with M10 `test-m10` | Pass | Project `scheduler-e2e-test` (`6b1bdad228fdc80003e44e1f`), `test-m10` M10 AWS `AP_SOUTH_1` reached `IDLE`. Org `apiAccessListRequired` on. Key `ajay-local-api-key` (IP-restricted) |
-| `T03` | P0 | 0 — Clean Slate | Local pre-flight: `npm test` (all pass) & `npm run build` (all 5 bundles < 100k chars) | Pass | `92/92` passing; max bundle 91,129 chars |
-| `T04` | P0 | 1 — Install | Run `npm run install:atlas` (M0-filtered region, OAuth2 `[1]`, timezone, webhook, outbound IPs) | Pass | Installer completed (region picked as `AWS — Mumbai (ap-south-1)`). M0 `scheduler-state` IDLE, Triggers draft `6b1bdf62e7b6f9c942f9decd` deployed, 28 outbound IPs bulk-added to runtime SA |
-| `T05` | P0 | 1 — Install | Verify Atlas resources: project, M0 `scheduler-state`, 5 functions, Values, Secrets, `*/15` trigger | Partial Pass | Verified by API: project `atlas-scheduler`, M0 `scheduler-state` IDLE (AWS AP_SOUTH_1). Functions, values, secrets, and `*/15` trigger are verified by installer only. Still to check in Atlas UI |
-| `T06` | P0 | 1 — Install | Least-privilege RBAC: grant `Project Cluster Manager` on `scheduler-e2e-test` only | Pass | Runtime SA `atlas-scheduler-runtime` has `ORG_READ_ONLY` at org level and `GROUP_CLUSTER_MANAGER` only on `scheduler-e2e-test`. No SA on the 6 excluded projects |
+| `T03` | P0 | 0 — Clean Slate | Local pre-flight: `npm test` (all pass) & `npm run build` (all 5 bundles < 100k chars) | Pass | Re-run on pushed `3b012ac`: 100/100 unit tests, all 5 bundles built (max 91,129 chars) |
+| `T04` | P0 | 1 — Install | Run `npm run install:atlas` (M0-filtered region, OAuth2 `[1]`, timezone, webhook, outbound IPs) | Re-run pending | Earlier run passed on pre-fix installer. Re-running from scratch to test masked prompts, the region fix, and the rotated Google Chat URL |
+| `T05` | P0 | 1 — Install | Verify Atlas resources: project, M0 `scheduler-state`, 5 functions, Values, Secrets, `*/15` trigger | Re-run pending | Re-verify after the restart install |
+| `T06` | P0 | 1 — Install | Least-privilege RBAC: grant `Project Cluster Manager` on `scheduler-e2e-test` only | Re-run pending | Re-verify after the restart install |
 | `T07` | P0 | 1 — Install | Org discovery & scope filters (`previewUpcomingEvents` lists `test-m10`, excludes `atlas-scheduler`, no 403) | Not started | — |
 | `T08` | P0 | 1 — Install | Secret redaction: zero API keys, OAuth tokens, or webhook URLs in logs or M0 docs | Not started | — |
 | `T09` | P0 | 2 — Dry Run | Global `dryRun: true`: preview diff + `runScheduler` writes `dry_run` audit, cluster untouched | Not started | — |
@@ -339,6 +339,7 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-11 17:25 | `T01`, `T03` | Restart | Pushed `3b012ac` to `origin/main`. T03 re-passed (100/100). Deleted M0 `scheduler-state` (DELETING) and old runtime SA (approved) |
 | 2026-12-11 17:10 | `T04`, `T05`, `T06` | Pass / Partial Pass | Installer run by user. Verified state project, M0 IDLE, runtime SA scope. Installer fixes: masked secret prompts, `SCHEDULER_REGION` now applied or rejected. Google Chat webhook URL was printed in the terminal transcript, so it must be rotated (T41) |
 | 2026-12-11 16:58 | `T02` | Pass | `test-m10` reached `IDLE` (M10, AWS `AP_SOUTH_1`, MongoDB 9.0.9) |
 | 2026-12-11 16:55 | `T01` | Pass | Deleted leftover Service Account `atlas-scheduler-runtime` (approved). No service accounts remain in `APAC-Demo` |
