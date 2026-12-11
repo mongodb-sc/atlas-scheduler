@@ -58,7 +58,7 @@ If you prefer manual setup:
 1. Create a dedicated project (`atlas-scheduler`) and an M0 cluster (`scheduler-state`).
 2. Under **Triggers → Linked Data Sources**, link `scheduler-state` as `mongodb-atlas`.
 3. Under **Values & Secrets**, create Secrets for `ATLAS_CLIENT_ID` & `ATLAS_CLIENT_SECRET` (or `ATLAS_PUBLIC_KEY` & `ATLAS_PRIVATE_KEY`), plus Values `ATLAS_ORG_ID`, `SCHEDULER_CONFIG`, `SCHEDULER_PRESETS`, and `SCHEDULER_VERSION`.
-4. Copy-paste the 3 built files from `atlas-app/functions/` (`runScheduler.js`, `previewUpcomingEvents.js`, `getAuditHistory.js`) into **Triggers → Functions**.
+4. Copy-paste the 5 built files from `atlas-app/functions/` (`runScheduler.js`, `evaluateAndApplyCluster.js`, `sendNotifications.js`, `previewUpcomingEvents.js`, `getAuditHistory.js`) into **Triggers → Functions**.
 5. Create a Scheduled Trigger (`*/15 * * * *`) pointing to `runScheduler`. Keep this cron in step with `SCHEDULER_CONFIG.windowMinutes` (default `15`).
 
 ---
@@ -131,7 +131,7 @@ exports({ days: 7, status: "applied" })
 
 ## Upgrading (`v1` → `v2+`) & Rollback
 
-Upgrades are **non-destructive** and never touch your Secrets, `SCHEDULER_PRESETS`, Trigger cadence, or M0 audit data:
+Upgrades are **non-destructive** and never overwrite your existing Secrets, `SCHEDULER_CONFIG` keys, `SCHEDULER_PRESETS`, Trigger cadence, or M0 audit data. When a new version introduces settings that were not configured in an earlier install/upgrade (such as `defaultTimezone` or `WEBHOOK_URL`), `npm run upgrade` prompts only for those missing values and merges them cleanly:
 
 ```bash
 git pull origin main

@@ -134,17 +134,21 @@ With automatic TTL indexes to stay well within M0's 512 MB cap:
 
 ---
 
-## 8. User-Facing Atlas Functions
-1. **`runScheduler(options)`** — Main Scheduled Trigger function (also manually runnable with `{ dryRun: true }`).
-2. **`previewUpcomingEvents(options)`** — Runnable directly in the Atlas UI Function Console or CLI:
-   - Options: `days` (default `7`, max `90`), `projectIds`, `clusterNames`, `outputTimezone` (default `"UTC"`), `includeDiff` (default `true`).
+## 8. Modular Atlas Functions (5 Functions)
+1. **`runScheduler(options)`** — Main Scheduled Trigger orchestrator (also manually runnable with `{ dryRun: true }`). Delegates per-cluster work to `evaluateAndApplyCluster` and alerts/digests to `sendNotifications` via `context.functions.execute(...)`.
+2. **`evaluateAndApplyCluster(args)`** — Per-cluster worker handling tag parsing, snooze/blackouts, ONCE tag cleanup, policy guardrails, and cluster/search `PATCH`es with tier fallback. Reads Atlas credentials directly from `context.values`.
+3. **`sendNotifications(args)`** — Notification worker for run alerts and the daily 9 AM 24-hour digest across Slack, Google Chat (Google Space), Microsoft Teams, Discord, and generic HTTPS webhooks. Reads `WEBHOOK_URL` directly from `context.values`.
+4. **`previewUpcomingEvents(options)`** — Runnable directly in the Atlas UI Function Console or CLI:
+   - Options: `days` (default `7`, max `90`), `projectIds`, `clusterNames`, `outputTimezone` (default `SCHEDULER_CONFIG.defaultTimezone` or `"UTC"`), `includeDiff` (default `true`).
    - Returns: `summary`, chronologically sorted `events` (UTC + local timestamp, project, cluster, rule source, schedule type, action summary, before/after diff, `isCurrentlyNoOp`, event warnings), and org-wide `warnings`.
-3. **`getAuditHistory(options)`** — Queries recent `runs` and `executions` from the M0 state cluster (filtered by `days`, `projectId`, `clusterName`, `status`).
+5. **`getAuditHistory(options)`** — Queries recent `runs` and `executions` from the M0 state cluster (filtered by `days`, `projectId`, `clusterName`, `status`).
+
+Every function emits structured `start`/`done`/`error` logs through `redactSecrets` so no API keys, OAuth tokens, or webhook URLs are exposed in logs or the `atlas_scheduler` database. Each bundle stays under App Services' 100,000-character function source limit.
 
 ---
 
 ## 9. Notifications, Installer & Repository Deliverables
-- **Optional Webhook Alerts:** `WEBHOOK_URL` secret + `webhookMode` (`"errors_only"` | `"actions_and_errors"` | `"all"`), supporting Slack Block Kit and generic JSON webhooks (single batched summary per run).
+- **Multi-Channel Webhook Alerts & Daily 9 AM Digest:** `WEBHOOK_URL` secret + `webhookMode` (`"errors_only"` | `"actions_and_errors"` | `"all"` | `"off"`) + `webhookChannel` (`"auto"` | `"slack"` | `"google_chat"` | `"teams"` | `"discord"` | `"generic"`), supporting run summaries with highlights and a daily 9 AM (in `defaultTimezone`) 24-hour upcoming-events digest.
 - **Automated Installer (`scripts/install.mjs`):**
   - Interactive & env-var modes.
   - Lets users pick **only Atlas App Services–supported Cloud Providers & Regions** (dynamically fetched via `/provider_regions` + curated fallback).
@@ -173,8 +177,8 @@ Customers must be able to upgrade cleanly without recreating their project, stat
 3. **Atomic App Services Draft Deployment:**
    - Opens a deployment draft (`POST .../apps/{appId}/drafts`); on any failure the draft is discarded (`DELETE .../drafts/{draftId}`), so no half-applied state is left behind.
    - Updates **only** Atlas Function source code (and adds new functions if introduced) via `PUT .../functions/{id}`.
-   - Does **not** rewrite `SCHEDULER_CONFIG`. The runtime merges bundled `DEFAULT_CONFIG` underneath the stored value key-by-key, so new default keys apply automatically while every customer-set key wins.
-   - **Never touches** existing Atlas Secrets (`ATLAS_CLIENT_ID`, `ATLAS_CLIENT_SECRET`, `ATLAS_PUBLIC_KEY`, `ATLAS_PRIVATE_KEY`, `WEBHOOK_URL`), `SCHEDULER_PRESETS`, the linked M0 state cluster, or existing Scheduled Trigger cadence/state.
+   - Reads existing `SCHEDULER_CONFIG` keys and Secrets, prompts only for newly introduced settings missing from previous installs (such as `defaultTimezone` or `WEBHOOK_URL`), and merges new keys non-destructively so customer-set keys always win.
+   - **Never overwrites** existing Atlas Secrets (`ATLAS_CLIENT_ID`, `ATLAS_CLIENT_SECRET`, `ATLAS_PUBLIC_KEY`, `ATLAS_PRIVATE_KEY`, `WEBHOOK_URL`), existing `SCHEDULER_CONFIG` keys, `SCHEDULER_PRESETS`, the linked M0 state cluster, or existing Scheduled Trigger cadence/state.
    - Deploys the draft atomically (`POST .../drafts/{draftId}/deployment`) and updates `SCHEDULER_VERSION`.
 4. **Idempotent State Migrations:** `ensureIndexes()` and any schema migrations in `atlas_scheduler` run idempotently on upgrade/startup without dropping or modifying existing audit documents (`runs`, `executions`, `locks`).
 5. **Backward-Compatible Tag Grammar:** New versions remain backward-compatible with v1 cluster tags (emitting deprecation warnings in `previewUpcomingEvents` if any syntax is ever superseded).

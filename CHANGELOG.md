@@ -2,6 +2,10 @@
 
 All notable changes to **Atlas Scheduler** are documented in this file.
 
+## [1.0.6]
+### Changed
+- Synced `README.md` and `REQUIREMENTS.md` with the 5-function modular architecture (`runScheduler`, `evaluateAndApplyCluster`, `sendNotifications`, `previewUpcomingEvents`, `getAuditHistory`), multi-channel notifications, daily 9 AM digest, and interactive missing-setting prompts during `npm run upgrade`.
+
 ## [1.0.5]
 ### Changed
 - Refactored App Services deployment into **5 modular Atlas Functions**: `runScheduler` (orchestrator), `evaluateAndApplyCluster` (per-cluster worker), `sendNotifications` (webhook & daily digest worker), `previewUpcomingEvents` (read-only preview), and `getAuditHistory` (read-only audit query).
