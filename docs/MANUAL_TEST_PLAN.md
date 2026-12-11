@@ -37,9 +37,9 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T07` | P0 | 1 — Install | Org discovery & scope filters (`previewUpcomingEvents` lists `test-m10`, excludes `atlas-scheduler`, no 403) | Pass | `previewUpcomingEvents({days:7})` run in Atlas UI: `clustersScanned` 3 (= DemoEnv Cluster0, Prithvi Demo Cluster0 M0, `test-m10`). `scheduler-state` excluded. 0 events, 0 warnings (no `sched_*` tags yet). 4.3s |
 | `T08` | P0 | 1 — Install | Secret redaction: zero API keys, OAuth tokens, or webhook URLs in logs or M0 docs | Partial Pass | Preview logs contain only fn/event/data, no keys or URLs. `runScheduler` logs and `atlas_scheduler` docs still to check |
 | `T09` | P0 | 2 — Dry Run | Global `dryRun: true`: preview diff + `runScheduler` writes `dry_run` audit, cluster untouched | Pass | Run `run_1796990400539_6717` at bucket `2026-12-11T12:00` (17:30 IST): `dry_run` execution for `test-m10`/`test_scale`, `source: tag:sched_test_scale`, diff M10 → M20. `test-m10` still M10 and not paused. Preview pre-check (step 1) was skipped because the window had passed by the time the tag was in place; the audit diff covers it. Post-run preview shows 0 events, as expected for a past ONCE rule |
-| `T10` | P1 | 2 — Dry Run | Per-cluster `sched_dry_run` (`true`/`false`) & `sched_enabled = false` kill-switch | Not started | — |
-| `T11` | P1 | 2 — Dry Run | `getAuditHistory` filters (`days`, `projectId`, `clusterName`, `status`) & M0 TTL indexes | Not started | — |
-| `T12` | P1 | 2 — Dry Run | Pure-JS Timezone & DST (`Asia_Kolkata`, `America_New_York`, `UTC+05.30`, `outputTimezone`) | Not started | — |
+| `T10` | P1 | 2 — Dry Run | Per-cluster `sched_dry_run` (`true`/`false`) & `sched_enabled = false` kill-switch | In progress | Tags set: `sched_tz`=`Asia_Kolkata`, `sched_test_daily`=`DAILY 23.00@scale M20`, expired ONCE tag removed. Next: preview shows 23:00 IST event, then `sched_enabled`=`false` shows none |
+| `T11` | P1 | 2 — Dry Run | `getAuditHistory` filters (`days`, `projectId`, `clusterName`, `status`) & M0 TTL indexes | Fail | TTL and unique indexes are missing on the new state DB. `runs` and `executions` have only `_id`; `locks` doesn't exist yet. `ensureIndexes()` in `src/stateStore.js` swallows every error, and App Services Functions likely don't support `createIndex`. Lock uniqueness is therefore not enforced. Filter checks still to run |
+| `T12` | P1 | 2 — Dry Run | Pure-JS Timezone & DST (`Asia_Kolkata`, `America_New_York`, `UTC+05.30`, `outputTimezone`) | Not started | Plan: `sched_tz` = `America_New_York` with preview conversion, then restore. No DST transition falls within the 7-day preview window, so DST is covered by unit tests only |
 | `T13` | P2 | 3 — Grammar | All schedule types (`DAILY`, `MON-FRI`, `SAT+SUN`, `DOM`, `ONCE` + trailing TZ) in preview | Not started | — |
 | `T14` | P2 | 3 — Grammar | Precedence: `ONCE` overrides recurring; inline tag overrides `sched_preset` | Not started | — |
 | `T15` | P2 | 3 — Grammar | Named profile presets (`sched_preset` referencing `SCHEDULER_PRESETS`) | Not started | — |
@@ -339,6 +339,7 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-11 17:50 | `T11` | Fail | TTL and unique indexes missing on `atlas_scheduler` (`runs`, `executions` only `_id`; `locks` absent). `ensureIndexes` swallows errors. Read-only DB user `scheduler_readonly_check` created for the check (remove at T41) |
 | 2026-12-11 17:33 | `T09`, `T34` | Pass / Partial | Dry-run audit row and Google Chat summary confirmed. `test-m10` still M10. Only Google Chat tested |
 | 2026-12-11 17:30 | `T09` | In progress | Tags added at 17:29:34 IST for the 17:30 run (ONCE 17.31, scale M20, dry run) |
 | 2026-12-11 17:28 | `T07`, `T08` | Pass / Partial | Atlas UI preview: `clustersScanned` 3, `scheduler-state` excluded, 0 events, 0 warnings. Preview logs clean |
