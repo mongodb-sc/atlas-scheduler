@@ -85,6 +85,32 @@ describe('patchBuilder', () => {
     assert.equal(rc.autoScaling.compute.maxInstanceSize, 'M60');
   });
 
+  it('disabling compute autoscaling also disables scale-down, since Atlas rejects enabled=false with scaleDownEnabled=true', () => {
+    const cluster = {
+      name: 'test-m10',
+      stateName: 'IDLE',
+      replicationSpecs: [
+        {
+          regionConfigs: [
+            {
+              regionName: 'AP_SOUTH_1',
+              electableSpecs: { instanceSize: 'M10', nodeCount: 3 },
+              autoScaling: {
+                compute: { enabled: true, scaleDownEnabled: true, minInstanceSize: 'M10', maxInstanceSize: 'M30' },
+                diskGB: { enabled: false }
+              }
+            }
+          ]
+        }
+      ]
+    };
+    const res = buildClusterPatch(cluster, { type: 'scale', instanceSize: 'M10', autoScaling: { enabled: false } });
+    assert.equal(res.isNoOp, false);
+    const compute = res.patch.replicationSpecs[0].regionConfigs[0].autoScaling.compute;
+    assert.equal(compute.enabled, false);
+    assert.equal(compute.scaleDownEnabled, false);
+  });
+
   it('detects no-op when scale matches current cluster tier', () => {
     const res = buildClusterPatch(sampleCluster(), { type: 'scale', instanceSize: 'M10' });
     assert.equal(res.isNoOp, true);

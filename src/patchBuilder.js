@@ -194,6 +194,7 @@ function buildClusterPatch(cluster, action) {
           if (action.autoScaling.enabled === false) {
             if (curEnabled !== false) {
               rc.autoScaling.compute.enabled = false;
+              rc.autoScaling.compute.scaleDownEnabled = false;
               diff['autoScaling.' + rc.regionName] = { before: curEnabled, after: false };
               specsChanged = true;
             }

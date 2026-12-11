@@ -2,7 +2,9 @@
 
 This is the living end-to-end manual test plan for validating **every feature** of Atlas Scheduler against a real MongoDB Atlas organization, starting from a clean slate.
 
-**Status legend:** `Not started` · `In progress` · `Pass` · `Partial Pass` · `Fail` · `Blocked` · `N/A`
+**Status legend:** `Not started` · `In progress` · `Pass` · `Partial Pass` · `Fail` · `Blocked` · `N/A` · `Untested`
+
+**Re-run rule:** when a fix or enhancement changes behavior a test depends on, every affected test is set to `Untested` until it is re-run. Its last result stays in the Results Log.
 
 **Test environment:** Cloud `AWS`, Region `ap-south-1` (`aws-ap-south-1` / `AP_SOUTH_1`), Timezone `Asia_Kolkata`, Notification channel `Google Workspace (Google Chat)` only (Slack, Teams, Discord, and generic webhooks are out of scope for this run and will be marked untested).
 
@@ -17,8 +19,9 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Partial Pass | 6 (`T10`, `T14`, `T20`, `T30`, `T31`, `T34`) |
 | Failed | 0 |
 | In progress | 0 |
+| Untested | 1 (`T21`) |
 | Blocked / N/A | 0 |
-| Not started | 14 |
+| Not started | 13 |
 | **Coverage** | **23 / 43 passed (53%), 6 partial (67% exercised)** |
 
 ---
@@ -49,7 +52,7 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T18` | P1 | 4 — Scaling | Live explicit scale up (`M10` → `M20`) & idempotency lock (2nd run in same bucket = 0 actions) | Pass | 1.0.13 | `sched_p1_scale_up = scale M20@ONCE 2026-12-11 20.50` | Run `run_1797002100006_1667` (2026-12-11 20:45 IST, `dryRun: false`): `p1_scale_up` `applied`, action `Scale cluster to M20`, `test-m10` M10 → M20. Next scheduled run `run_1797003000580_93` (21:00 IST, still inside the catch-up window): `actionsApplied: 0`, no execution recorded for the rule, lock `6b1bdad228fdc80003e44e1f:test-m10:p1_scale_up:2026-12-11T15:15` present. Note: the 15-minute trigger can't run twice in one bucket, so the second check was the next catch-up run, not a same-bucket rerun |
 | `T19` | P1 | 4 — Scaling | Live relative scale (`scale +1` / `scale -1` / `scale down 1`) & scale back to `M10` | Pass | 1.0.13 | `sched_p1_rel_down = scale down 1@ONCE 2026-12-11 21.35` | Run `run_1797004800560_1061` (2026-12-11 21:30 IST): `p1_rel_down` `applied`, action `Scale cluster to M10`. `test-m10` M20 → M10, IDLE |
 | `T20` | P1 | 4 — Scaling | Per-cluster scale bounds (`sched_min_tier`, `sched_max_tier`) & no-op detection (already at tier) | Partial Pass | 1.0.13 | `sched_min_tier = M10`; `sched_max_tier = M20`; `sched_t20_clamp = scale M30@ONCE 2026-12-11 22.05`; `sched_t20_noop_at_m20 = scale M20@ONCE 2026-12-11 22.50` | Max bound: run `run_1797006600004_5497` (22:00 IST) `t20_clamp` `skipped`, `Blocked by security policy: Target instanceSize "M30" exceeds max bound "M20"`, no PATCH. No-op: run `run_1797009300012_4356` (22:45 IST) `t20_noop_at_m20` `skipped`, `No-op: cluster already in desired state`, cluster IDLE at M20. Min bound not exercised. An earlier no-op rule (`scale M20` at 22:20 IST, `t20_noop`) ran while the cluster was at M10, so it applied M10 → M20 and is not a valid no-op result |
-| `T21` | P2 | 4 — Scaling | Compute auto-scaling (`autoscale M10-M30`, `autoscale off`), `disk`, `nodes`, `region` filter | Not started | — | — | — |
+| `T21` | P2 | 4 — Scaling | Compute auto-scaling (`autoscale M10-M30`, `autoscale off`), `disk`, `nodes`, `region` filter | Untested | 1.0.13 | `sched_t21_autoscale_on = scale M10;autoscale M10-M30@ONCE 2026-12-11 23.05`; `sched_t21_autoscale_off = scale M10;autoscale off@ONCE 2026-12-11 23.20` | Autoscale on: run `run_1797010200002_9467` (2026-12-11 23:00 IST) `applied`, `Scale cluster to M10`, `test-m10` autoscale M10-M30. Autoscale off: run `run_1797011100009_868` (23:15 IST) `error`: Atlas 400 `Compute auto-scaling must be enabled to enable down-scaling`. Cause: the patch disabled compute autoscaling but left `scaleDownEnabled: true`. Fixed in 1.0.14 (`src/patchBuilder.js`, unit-tested). Re-run needed for the autoscale-off step. Preview only (in-memory tags, not applied): `disk 20` → `diskSizeGB` 20; `nodes 5` → electable 3 → 5; `region AP_SOUTH_1` applies to the AP_SOUTH_1 config; `region US_EAST_1` is a no-op. Disk and nodes are not applied live |
 | `T22` | P3 | 4 — Scaling | Analytics-only tier scaling (`scale analytics M20` / `scale analytics +1` or 0-node skip) | Not started | — | — | — |
 | `T23` | P3 | 4 — Scaling | Dedicated Atlas Search node scaling (`scale search +1` / `scale search_nodes`) | Not started | — | — | — |
 | `T24` | P1 | 5 — Lifecycle | Live `pause` (`ONCE ...@pause`) & paused-cluster guardrail (scale/patch while paused skipped) | Not started | — | — | — |
@@ -355,6 +358,7 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-11 23:25 | `T21` | Untested | 23:00 IST autoscale on applied. 23:15 IST autoscale off failed (Atlas 400: down-scaling needs autoscale enabled, because `scaleDownEnabled` stayed true). Fixed in 1.0.14 (`scaleDownEnabled` set to false when disabling). Off step needs re-run. Preview checks for disk, nodes and region passed (not applied live) |
 | 2026-12-11 22:45 | `T20` | Partial Pass | Max bound enforced (`t20_clamp` blocked, 22:00 IST run, no PATCH). No-op confirmed (`t20_noop_at_m20`, 22:45 IST run, skipped, IDLE M20). The 22:20 IST run of `t20_noop` (`scale M20`) ran against an M10 cluster and applied M10 → M20; it was not a valid no-op result. Min bound not exercised |
 | 2026-12-11 21:41 | `T19` | Pass | 21:30 IST run `run_1797004800560_1061` scaled `test-m10` M20 → M10 (`scale down 1`), IDLE |
 | 2026-12-11 21:02 | `T18`, `T19` | Pass / In progress | Phase 4 live: `dryRun: false` deployed (`6b1c0e79b83439a02c7df6bb`, 20:23 IST). Removed `sched_test_daily = scale M20@DAILY 23.00` from `test-m10` before going live so it would not scale at 23:00. 20:45 run applied `p1_scale_up` (M10 → M20). 21:00 run applied nothing (lock). `T19` tag set for the 21:30 run |

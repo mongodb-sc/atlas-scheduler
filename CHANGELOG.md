@@ -2,6 +2,10 @@
 
 All notable changes to **Atlas Scheduler** are documented in this file.
 
+## [1.0.14]
+### Fixed
+- `scale ...;autoscale off` failed in Atlas with `Compute auto-scaling must be enabled to enable down-scaling`. Disabling compute auto-scaling now also sets `scaleDownEnabled` to false in the same patch.
+
 ## [1.0.13]
 ### Fixed
 - The client-secret expiry reminder failed in the deployed `sendNotifications` function because its dispatcher had no route for the `client_secret_expiry` type, so it fell through to the run-summary sender and threw. Routing now lives in `dispatchNotification` in `src/notifier.js`, covered by unit tests.
