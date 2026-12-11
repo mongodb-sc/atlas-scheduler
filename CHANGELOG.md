@@ -2,6 +2,12 @@
 
 All notable changes to **Atlas Scheduler** are documented in this file.
 
+## [1.0.10]
+### Changed
+- Tag rule syntax flipped from `<schedule>@<action>` to `<action>@<schedule>` (e.g. `scale M20@DAILY 23.00`, `pause@ONCE 2026-12-20 09.00 Asia_Kolkata`) so rules read naturally ("do X at Y").
+### Fixed
+- Recurring schedules (`DAILY`, `DOM`, day-of-week) now emit a warning when unexpected trailing tokens (such as a timezone) are supplied instead of silently ignoring them.
+
 ## [1.0.9]
 ### Fixed
 - Removed `createIndex` calls: Atlas App Services Functions reject them (`command createIndexes is not supported`), so every run logged five index warnings.

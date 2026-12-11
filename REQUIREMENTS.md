@@ -74,7 +74,7 @@ All tag keys and values strictly use Atlas-allowed characters (`A-Z`, `a-z`, `0-
 | `sched_preset` | `weekday_dev` or `weekday_dev;weekend_backup` | Attaches named schedule profiles from Atlas Value `SCHEDULER_PRESETS`. |
 
 ### 5.2 Inline Rule Tags (`sched_<ruleName>`)
-Format: `<when>@<action>`
+Format: `<action>@<when>`
 
 - **Schedule (`<when>`):** (24h time uses `HH.MM`; parser also tolerates `HH:MM`)
   - **Daily:** `DAILY 22.00`

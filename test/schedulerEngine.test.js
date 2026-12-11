@@ -59,7 +59,7 @@ describe('schedulerEngine', () => {
             diskSizeGB: 40,
             tags: [
               { key: 'sched_tz', value: 'UTC' },
-              { key: 'sched_up', value: 'MON-FRI 08.00@scale M30' }
+              { key: 'sched_up', value: 'scale M30@MON-FRI 08.00' }
             ],
             replicationSpecs: [
               {
@@ -125,7 +125,7 @@ describe('schedulerEngine', () => {
             name: 'dev-1',
             stateName: 'IDLE',
             paused: false,
-            tags: [{ key: 'sched_off', value: 'DAILY 20.00@pause' }],
+            tags: [{ key: 'sched_off', value: 'pause@DAILY 20.00' }],
             replicationSpecs: [
               { regionConfigs: [{ providerName: 'AWS', regionName: 'US_EAST_1', electableSpecs: { instanceSize: 'M10' } }] }
             ]
@@ -156,7 +156,7 @@ describe('schedulerEngine', () => {
             stateName: 'IDLE',
             paused: true,
             tags: [
-              { key: 'sched_up', value: 'MON-FRI 08.00@scale M30' },
+              { key: 'sched_up', value: 'scale M30@MON-FRI 08.00' },
               { key: 'sched_bad', value: 'BROKEN_TAG' }
             ],
             replicationSpecs: [
@@ -198,7 +198,7 @@ describe('schedulerEngine', () => {
           name: 'c1',
           stateName: 'IDLE',
           paused: false,
-          tags: [{ key: 'sched_up', value: 'DAILY 08.00@scale +1' }],
+          tags: [{ key: 'sched_up', value: 'scale +1@DAILY 08.00' }],
           replicationSpecs: [
             { regionConfigs: [{ providerName: 'AWS', regionName: 'AP_SOUTH_1', priority: 7, electableSpecs: { instanceSize: 'M10', nodeCount: 3 } }] }
           ]
@@ -234,7 +234,7 @@ describe('schedulerEngine', () => {
           name: 'c1',
           stateName: 'IDLE',
           paused: false,
-          tags: [{ key: 'sched_up', value: 'DAILY 08.00@scale +1' }],
+          tags: [{ key: 'sched_up', value: 'scale +1@DAILY 08.00' }],
           replicationSpecs: [
             { regionConfigs: [{ providerName: 'AWS', regionName: 'AP_SOUTH_1', priority: 7, electableSpecs: { instanceSize: 'M60', nodeCount: 3 } }] }
           ]
@@ -269,7 +269,7 @@ describe('schedulerEngine', () => {
           name: 'c1',
           stateName: 'IDLE',
           paused: false,
-          tags: [{ key: 'sched_down', value: 'DAILY 20.00@scale -2' }],
+          tags: [{ key: 'sched_down', value: 'scale -2@DAILY 20.00' }],
           replicationSpecs: [
             { regionConfigs: [{ providerName: 'AWS', regionName: 'AP_SOUTH_1', priority: 7, electableSpecs: { instanceSize: 'M80', nodeCount: 3 } }] }
           ]
@@ -301,7 +301,7 @@ describe('schedulerEngine', () => {
           name: 'c1',
           stateName: 'IDLE',
           paused: false,
-          tags: [{ key: 'sched_down', value: 'DAILY 20.00@scale -1' }],
+          tags: [{ key: 'sched_down', value: 'scale -1@DAILY 20.00' }],
           replicationSpecs: [
             { regionConfigs: [{ providerName: 'AWS', regionName: 'AP_SOUTH_1', priority: 7, electableSpecs: { instanceSize: 'M140', nodeCount: 3 } }] }
           ]
@@ -334,7 +334,7 @@ describe('schedulerEngine', () => {
           name: 'c1',
           stateName: 'IDLE',
           paused: false,
-          tags: [{ key: 'sched_up', value: 'DAILY 08.00@scale M60' }],
+          tags: [{ key: 'sched_up', value: 'scale M60@DAILY 08.00' }],
           replicationSpecs: [
             { regionConfigs: [{ providerName: 'AWS', regionName: 'AP_SOUTH_1', priority: 7, electableSpecs: { instanceSize: 'M40', nodeCount: 3 } }] }
           ]
@@ -369,7 +369,7 @@ describe('schedulerEngine', () => {
           paused: false,
           tags: [
             { key: 'sched_snooze_until', value: '2026-12-12 00.00' },
-            { key: 'sched_down', value: 'DAILY 20.00@scale -1' }
+            { key: 'sched_down', value: 'scale -1@DAILY 20.00' }
           ],
           replicationSpecs: [
             { regionConfigs: [{ providerName: 'AWS', regionName: 'US_EAST_1', priority: 7, electableSpecs: { instanceSize: 'M40', nodeCount: 3 } }] }
@@ -397,7 +397,7 @@ describe('schedulerEngine', () => {
           name: 'bw-c',
           stateName: 'IDLE',
           paused: false,
-          tags: [{ key: 'sched_down', value: 'DAILY 20.00@scale -1' }],
+          tags: [{ key: 'sched_down', value: 'scale -1@DAILY 20.00' }],
           replicationSpecs: [
             { regionConfigs: [{ providerName: 'AWS', regionName: 'US_EAST_1', priority: 7, electableSpecs: { instanceSize: 'M40', nodeCount: 3 } }] }
           ]
@@ -430,8 +430,8 @@ describe('schedulerEngine', () => {
           paused: false,
           tags: [
             { key: 'env', value: 'dev' },
-            { key: 'sched_old_launch', value: 'ONCE 2026-12-10 08.00@scale M40' },
-            { key: 'sched_keep', value: 'DAILY 20.00@pause' }
+            { key: 'sched_old_launch', value: 'scale M40@ONCE 2026-12-10 08.00' },
+            { key: 'sched_keep', value: 'pause@DAILY 20.00' }
           ],
           replicationSpecs: [
             { regionConfigs: [{ providerName: 'AWS', regionName: 'US_EAST_1', priority: 7, electableSpecs: { instanceSize: 'M10', nodeCount: 3 } }] }
@@ -459,7 +459,7 @@ describe('schedulerEngine', () => {
           name: 'c1',
           stateName: 'IDLE',
           paused: false,
-          tags: [{ key: 'sched_search_up', value: 'DAILY 08.00@scale search +1' }],
+          tags: [{ key: 'sched_search_up', value: 'scale search +1@DAILY 08.00' }],
           replicationSpecs: [
             { regionConfigs: [{ providerName: 'AWS', regionName: 'US_EAST_1', priority: 7, electableSpecs: { instanceSize: 'M30', nodeCount: 3 } }] }
           ]
@@ -498,7 +498,7 @@ describe('schedulerEngine', () => {
           paused: false,
           tags: [
             { key: 'sched_tz', value: 'Asia_Kolkata' },
-            { key: 'sched_night_off', value: 'DAILY 20.00@pause' }
+            { key: 'sched_night_off', value: 'pause@DAILY 20.00' }
           ],
           replicationSpecs: [
             { regionConfigs: [{ providerName: 'AWS', regionName: 'AP_SOUTH_1', priority: 7, electableSpecs: { instanceSize: 'M20', nodeCount: 3 } }] }
@@ -544,7 +544,7 @@ describe('schedulerEngine', () => {
           name: 'c1',
           stateName: 'IDLE',
           paused: false,
-          tags: [{ key: 'sched_up', value: 'DAILY 08.00@scale M20' }],
+          tags: [{ key: 'sched_up', value: 'scale M20@DAILY 08.00' }],
           replicationSpecs: [
             { regionConfigs: [{ providerName: 'AWS', regionName: 'AP_SOUTH_1', priority: 7, electableSpecs: { instanceSize: 'M10', nodeCount: 3 } }] }
           ]

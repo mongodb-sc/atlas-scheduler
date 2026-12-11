@@ -72,7 +72,11 @@ function parseSchedule(whenStr) {
   if (head === 'DAILY') {
     const time = parseTime(tokens[1]);
     if (!time) return { error: 'Invalid time in DAILY schedule: ' + tokens[1] };
-    return { type: 'DAILY', hour: time.hour, minute: time.minute };
+    const sched = { type: 'DAILY', hour: time.hour, minute: time.minute };
+    if (tokens.length > 2) {
+      sched.warning = 'Unexpected trailing token(s) in DAILY schedule "' + tokens.slice(2).join(' ') + '" ignored; set sched_tz for cluster timezone';
+    }
+    return sched;
   }
 
   if (head === 'ONCE') {
@@ -109,7 +113,11 @@ function parseSchedule(whenStr) {
     }
     const time = parseTime(tokens[2]);
     if (!time) return { error: 'Invalid time in DOM schedule: ' + tokens[2] };
-    return { type: 'DOM', daysOfMonth: days, hour: time.hour, minute: time.minute };
+    const sched = { type: 'DOM', daysOfMonth: days, hour: time.hour, minute: time.minute };
+    if (tokens.length > 3) {
+      sched.warning = 'Unexpected trailing token(s) in DOM schedule "' + tokens.slice(3).join(' ') + '" ignored; set sched_tz for cluster timezone';
+    }
+    return sched;
   }
 
   // Otherwise assume days-of-week expression (e.g., MON-FRI 08.00)
@@ -119,7 +127,11 @@ function parseSchedule(whenStr) {
   }
   const time = parseTime(tokens[1]);
   if (!time) return { error: 'Invalid time in DOW schedule: ' + tokens[1] };
-  return { type: 'DOW', daysOfWeek: dows, hour: time.hour, minute: time.minute };
+  const sched = { type: 'DOW', daysOfWeek: dows, hour: time.hour, minute: time.minute };
+  if (tokens.length > 2) {
+    sched.warning = 'Unexpected trailing token(s) in DOW schedule "' + tokens.slice(2).join(' ') + '" ignored; set sched_tz for cluster timezone';
+  }
+  return sched;
 }
 
 function coercePrimitive(valStr) {
@@ -419,13 +431,16 @@ function parseClusterTags(tags, presets) {
       result.warnings.push('Tag "' + key + '" missing "@" separator: ' + val);
       continue;
     }
-    const whenPart = val.slice(0, atIdx).trim();
-    const actionPart = val.slice(atIdx + 1).trim();
+    const actionPart = val.slice(0, atIdx).trim();
+    const whenPart = val.slice(atIdx + 1).trim();
 
     const sched = parseSchedule(whenPart);
     if (sched.error) {
       result.warnings.push('Tag "' + key + '": ' + sched.error);
       continue;
+    }
+    if (sched.warning) {
+      result.warnings.push('Tag "' + key + '": ' + sched.warning);
     }
     const act = parseAction(actionPart, presetMap);
     if (act.error) {

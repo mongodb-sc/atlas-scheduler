@@ -10,10 +10,10 @@ describe('tagParser', () => {
       { key: 'environment', value: 'staging' },
       { key: 'sched_tz', value: 'America_New_York' },
       { key: 'sched_dry_run', value: 'true' },
-      { key: 'sched_night_off', value: 'MON-FRI 20.00@pause' },
-      { key: 'sched_morning_on', value: 'MON-FRI 07.30@resume' },
-      { key: 'sched_peak', value: 'DAILY 09.00@scale M40;disk 200;iops 3000;autoscale M20-M60' },
-      { key: 'sched_pit', value: 'DOM 1+15 02.00@patch backupEnabled true;pitEnabled true' }
+      { key: 'sched_night_off', value: 'pause@MON-FRI 20.00' },
+      { key: 'sched_morning_on', value: 'resume@MON-FRI 07.30' },
+      { key: 'sched_peak', value: 'scale M40;disk 200;iops 3000;autoscale M20-M60@DAILY 09.00' },
+      { key: 'sched_pit', value: 'patch backupEnabled true;pitEnabled true@DOM 1+15 02.00' }
     ];
 
     const parsed = parseClusterTags(tags, {});
@@ -47,7 +47,7 @@ describe('tagParser', () => {
 
   it('parses ONCE one-time schedule rules with optional timezone', () => {
     const tags = [
-      { key: 'sched_launch', value: 'ONCE 2026-12-25 06.15 UTC@scale M60;nodes 5;ro 2;analytics 1' }
+      { key: 'sched_launch', value: 'scale M60;nodes 5;ro 2;analytics 1@ONCE 2026-12-25 06.15 UTC' }
     ];
     const parsed = parseClusterTags(tags, {});
     assert.equal(parsed.warnings.length, 0);
@@ -81,7 +81,7 @@ describe('tagParser', () => {
     };
     const tags = [
       { key: 'sched_preset', value: 'weekday_dev' },
-      { key: 'sched_bf', value: 'ONCE 2026-11-27 00.00@preset black_friday' }
+      { key: 'sched_bf', value: 'preset black_friday@ONCE 2026-11-27 00.00' }
     ];
 
     const parsed = parseClusterTags(tags, presets);
@@ -96,9 +96,9 @@ describe('tagParser', () => {
     const tags = [
       { key: 'sched_tz', value: 'Invalid_Zone' },
       { key: 'sched_bad1', value: 'MISSING_AT_SYMBOL' },
-      { key: 'sched_bad2', value: 'MON-FRI 25.99@pause' },
-      { key: 'sched_bad3', value: 'DAILY 10.00@preset unknown_preset' },
-      { key: 'sched_good', value: 'DAILY 08.00@resume' }
+      { key: 'sched_bad2', value: 'pause@MON-FRI 25.99' },
+      { key: 'sched_bad3', value: 'preset unknown_preset@DAILY 10.00' },
+      { key: 'sched_good', value: 'resume@DAILY 08.00' }
     ];
 
     const parsed = parseClusterTags(tags, {});
@@ -111,7 +111,7 @@ describe('tagParser', () => {
   it('respects sched_enabled=false kill switch', () => {
     const tags = [
       { key: 'sched_enabled', value: 'false' },
-      { key: 'sched_night', value: 'DAILY 22.00@pause' }
+      { key: 'sched_night', value: 'pause@DAILY 22.00' }
     ];
     const parsed = parseClusterTags(tags, {});
     assert.equal(parsed.enabled, false);
@@ -119,14 +119,14 @@ describe('tagParser', () => {
 
   it('parses relative tier scaling (+N/-N, up/down) and analytics-only tier scaling', () => {
     const tags = [
-      { key: 'sched_rel_up', value: 'DAILY 08.00@scale +2' },
-      { key: 'sched_rel_down', value: 'DAILY 20.00@scale -1' },
-      { key: 'sched_word_up', value: 'MON 09.00@scale up 3' },
-      { key: 'sched_word_down', value: 'FRI 18.00@scale down' },
-      { key: 'sched_an_abs', value: 'DAILY 06.00@scale analytics_tier M40' },
-      { key: 'sched_an_rel', value: 'DAILY 18.00@scale analytics -1' },
-      { key: 'sched_an_word', value: 'SAT 02.00@scale analytics_tier up 2' },
-      { key: 'sched_bad_zero', value: 'DAILY 12.00@scale +0' }
+      { key: 'sched_rel_up', value: 'scale +2@DAILY 08.00' },
+      { key: 'sched_rel_down', value: 'scale -1@DAILY 20.00' },
+      { key: 'sched_word_up', value: 'scale up 3@MON 09.00' },
+      { key: 'sched_word_down', value: 'scale down@FRI 18.00' },
+      { key: 'sched_an_abs', value: 'scale analytics_tier M40@DAILY 06.00' },
+      { key: 'sched_an_rel', value: 'scale analytics -1@DAILY 18.00' },
+      { key: 'sched_an_word', value: 'scale analytics_tier up 2@SAT 02.00' },
+      { key: 'sched_bad_zero', value: 'scale +0@DAILY 12.00' }
     ];
     const parsed = parseClusterTags(tags, {});
     assert.equal(parsed.warnings.length, 1);
@@ -150,8 +150,8 @@ describe('tagParser', () => {
       { key: 'sched_max_tier', value: 'M60' },
       { key: 'sched_analytics_min_tier', value: 'M10' },
       { key: 'sched_analytics_max_tier', value: 'M40' },
-      { key: 'sched_s_abs', value: 'DAILY 08.00@scale search S30_HIGHCPU_NVME;search_nodes 4' },
-      { key: 'sched_s_rel', value: 'DAILY 20.00@scale search down 1' }
+      { key: 'sched_s_abs', value: 'scale search S30_HIGHCPU_NVME;search_nodes 4@DAILY 08.00' },
+      { key: 'sched_s_rel', value: 'scale search down 1@DAILY 20.00' }
     ];
     const parsed = parseClusterTags(tags, {});
     assert.equal(parsed.warnings.length, 0);
@@ -168,5 +168,15 @@ describe('tagParser', () => {
     assert.equal(byName.s_abs.searchInstanceSize, 'S30_HIGHCPU_NVME');
     assert.equal(byName.s_abs.searchNodes, 4);
     assert.equal(byName.s_rel.searchTierDelta, -1);
+  });
+
+  it('warns when a recurring schedule includes unexpected trailing tokens (e.g. timezone)', () => {
+    const parsed = parseClusterTags([
+      { key: 'sched_tz', value: 'Asia_Kolkata' },
+      { key: 'sched_daily_tz', value: 'scale M20@DAILY 23.00 America_New_York' }
+    ], {});
+    assert.equal(parsed.rules.length, 1);
+    assert.equal(parsed.warnings.length, 1);
+    assert.match(parsed.warnings[0], /Unexpected trailing token\(s\) in DAILY schedule "America_New_York"/);
   });
 });
