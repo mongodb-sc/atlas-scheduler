@@ -239,8 +239,8 @@ describe('schedulerEngine', () => {
     assert.match(stateStore.executions[0].errorMessage, /fallback stopped by policy/);
   });
 
-  it('scale down (-1) does NOT fall back further on capacity errors, but DOES skip invalid region tiers (e.g. M100 -> M80)', async () => {
-    // Case A: capacity error on scale down -> must NOT go lower
+  it('scale down (-2 from M80 -> M50) steps back up to M60 on capacity error, and skips invalid region tiers (M140 -> M100 -> M80)', async () => {
+    // Case A: capacity error on scale down -2 (M80 -> M50) -> tries M60 (partial cost savings, never lower than M50)
     const capAttempts = [];
     const capApi = {
       listProjects: async () => [{ id: 'p1', name: 'Prod' }],
@@ -251,13 +251,15 @@ describe('schedulerEngine', () => {
           paused: false,
           tags: [{ key: 'sched_down', value: 'DAILY 20.00@scale -2' }],
           replicationSpecs: [
-            { regionConfigs: [{ providerName: 'AWS', regionName: 'AP_SOUTH_1', priority: 7, electableSpecs: { instanceSize: 'M40', nodeCount: 3 } }] }
+            { regionConfigs: [{ providerName: 'AWS', regionName: 'AP_SOUTH_1', priority: 7, electableSpecs: { instanceSize: 'M80', nodeCount: 3 } }] }
           ]
         }
       ],
       patchCluster: async (pid, name, payload) => {
-        capAttempts.push(payload.replicationSpecs[0].regionConfigs[0].electableSpecs.instanceSize);
-        throw new Error('Atlas Admin API error (503): OUT_OF_CAPACITY');
+        const size = payload.replicationSpecs[0].regionConfigs[0].electableSpecs.instanceSize;
+        capAttempts.push(size);
+        if (size === 'M50') throw new Error('Atlas Admin API error (503): OUT_OF_CAPACITY');
+        return {};
       }
     };
     const capRes = await runScheduler({
@@ -266,9 +268,9 @@ describe('schedulerEngine', () => {
       config: { dryRun: false, maxInstanceSize: 'M200' },
       now: new Date('2026-12-11T20:05:00Z')
     });
-    assert.equal(capRes.actionsApplied, 0);
-    assert.equal(capRes.errorCount, 1);
-    assert.deepEqual(capAttempts, ['M20']);
+    assert.equal(capRes.actionsApplied, 1);
+    assert.equal(capRes.errorCount, 0);
+    assert.deepEqual(capAttempts, ['M50', 'M60']);
 
     // Case B: invalid tier (M100 not available in region) on scale down from M140 -> falls back to M80
     const invAttempts = [];
@@ -301,5 +303,39 @@ describe('schedulerEngine', () => {
     assert.equal(invRes.actionsApplied, 1);
     assert.equal(invRes.errorCount, 0);
     assert.deepEqual(invAttempts, ['M100', 'M80']);
+  });
+
+  it('explicit scale up (scale M60 from M40) falls back to next higher tier (M80) when M60 is unavailable', async () => {
+    const attemptedSizes = [];
+    const api = {
+      listProjects: async () => [{ id: 'p1', name: 'Prod' }],
+      listClusters: async () => [
+        {
+          name: 'c1',
+          stateName: 'IDLE',
+          paused: false,
+          tags: [{ key: 'sched_up', value: 'DAILY 08.00@scale M60' }],
+          replicationSpecs: [
+            { regionConfigs: [{ providerName: 'AWS', regionName: 'AP_SOUTH_1', priority: 7, electableSpecs: { instanceSize: 'M40', nodeCount: 3 } }] }
+          ]
+        }
+      ],
+      patchCluster: async (pid, name, payload) => {
+        const size = payload.replicationSpecs[0].regionConfigs[0].electableSpecs.instanceSize;
+        attemptedSizes.push(size);
+        if (size === 'M60') throw new Error('Atlas Admin API error (503): OUT_OF_CAPACITY in AP_SOUTH_1');
+        return {};
+      }
+    };
+    const stateStore = createMockStateStore();
+    const res = await runScheduler({
+      api,
+      stateStore,
+      config: { dryRun: false, maxInstanceSize: 'M80' },
+      now: new Date('2026-12-11T08:05:00Z')
+    });
+    assert.equal(res.actionsApplied, 1);
+    assert.equal(res.errorCount, 0);
+    assert.deepEqual(attemptedSizes, ['M60', 'M80']);
   });
 });

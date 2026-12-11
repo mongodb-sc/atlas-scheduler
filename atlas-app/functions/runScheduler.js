@@ -1658,7 +1658,7 @@ module.exports = {
 __modules["schedulerEngine"] = { loaded: false, exports: null, fn: function(require, module, exports) {
 'use strict';
 
-const { DEFAULT_CONFIG } = require('./constants');
+const { DEFAULT_CONFIG, stepInstanceTier } = require('./constants');
 const { formatLocalTimestamp } = require('./timezone');
 const { parseClusterTags } = require('./tagParser');
 const {
@@ -1703,22 +1703,78 @@ function classifyTierPatchError(msg) {
   return 'other';
 }
 
+function getScaleDirection(action, cluster) {
+  if (!action || action.type !== 'scale') return 0;
+  if (action.tierDelta) return action.tierDelta > 0 ? 1 : -1;
+  if (action.analyticsTierDelta) return action.analyticsTierDelta > 0 ? 1 : -1;
+
+  // Explicit tier: compare requested tier against cluster's current tier
+  const specs = (cluster && cluster.replicationSpecs) || [];
+  for (let s = 0; s < specs.length; s++) {
+    const rcs = specs[s].regionConfigs || [];
+    for (let r = 0; r < rcs.length; r++) {
+      const rc = rcs[r];
+      if (action.regionName && rc.regionName !== action.regionName) continue;
+      if (action.instanceSize && rc.electableSpecs && rc.electableSpecs.instanceSize) {
+        const cur = rc.electableSpecs.instanceSize;
+        if (cur !== action.instanceSize) {
+          const up = stepInstanceTier(cur, 1);
+          // Compare via ladder order
+          let probe = cur;
+          for (let k = 1; k <= 20; k++) {
+            const next = stepInstanceTier(cur, k);
+            if (next === action.instanceSize) return 1;
+            if (next === probe) break;
+            probe = next;
+          }
+          return up ? -1 : 0;
+        }
+      }
+      if (action.analyticsInstanceSize && rc.analyticsSpecs && (rc.analyticsSpecs.nodeCount || 0) > 0 && rc.analyticsSpecs.instanceSize) {
+        const cur = rc.analyticsSpecs.instanceSize;
+        if (cur !== action.analyticsInstanceSize) {
+          let probe = cur;
+          for (let k = 1; k <= 20; k++) {
+            const next = stepInstanceTier(cur, k);
+            if (next === action.analyticsInstanceSize) return 1;
+            if (next === probe) break;
+            probe = next;
+          }
+          return -1;
+        }
+      }
+    }
+  }
+  return 0;
+}
+
 function stepActionForFallback(action, step) {
   const next = Object.assign({}, action);
-  if (next.tierDelta) next.tierDelta += step;
-  if (next.analyticsTierDelta) next.analyticsTierDelta += step;
+  if (next.tierDelta) {
+    next.tierDelta += step;
+  } else if (next.instanceSize) {
+    const stepped = stepInstanceTier(next.instanceSize, step);
+    if (stepped) next.instanceSize = stepped;
+  }
+  if (next.analyticsTierDelta) {
+    next.analyticsTierDelta += step;
+  } else if (next.analyticsInstanceSize) {
+    const stepped = stepInstanceTier(next.analyticsInstanceSize, step);
+    if (stepped) next.analyticsInstanceSize = stepped;
+  }
   return next;
 }
 
-function canFallbackRelativeScale(action, errorKind) {
-  if (!action || action.type !== 'scale') return 0;
-  const delta = action.tierDelta || action.analyticsTierDelta || 0;
-  if (!delta) return 0;
-  if (delta > 0 && (errorKind === 'capacity' || errorKind === 'invalid_tier')) {
+function getFallbackStepDirection(scaleDirection, errorKind) {
+  if (!scaleDirection) return 0;
+  if (scaleDirection > 0 && (errorKind === 'capacity' || errorKind === 'invalid_tier')) {
     return 1; // Scale up: step to next higher tier on capacity or invalid tier
   }
-  if (delta < 0 && errorKind === 'invalid_tier') {
-    return -1; // Scale down: step to next lower tier ONLY on invalid tier (never on capacity)
+  if (scaleDirection < 0 && errorKind === 'invalid_tier') {
+    return -1; // Scale down: step to next lower tier on invalid region tier
+  }
+  if (scaleDirection < 0 && errorKind === 'capacity') {
+    return 1; // Scale down: step back up 1 tier toward starting tier (save partial cost, never go lower)
   }
   return 0;
 }
@@ -1865,6 +1921,7 @@ async function runScheduler(opts) {
         try {
           let activeAction = rule.action;
           let activeBuilt = built;
+          const scaleDirection = getScaleDirection(rule.action, cluster);
           const fallbackAttempts = [];
           const maxAttempts = 15;
 
@@ -1882,7 +1939,7 @@ async function runScheduler(opts) {
               break;
             } catch (err) {
               const errKind = classifyTierPatchError(err.message);
-              const stepDir = canFallbackRelativeScale(activeAction, errKind);
+              const stepDir = getFallbackStepDirection(scaleDirection, errKind);
               if (!stepDir) {
                 if (fallbackAttempts.length > 0) execRecord.fallbackAttempts = fallbackAttempts;
                 throw err;
@@ -1893,6 +1950,11 @@ async function runScheduler(opts) {
                 error: err.message
               });
               const nextAction = stepActionForFallback(activeAction, stepDir);
+              // On scale-down capacity fallback, stop if we've stepped all the way back to 0 (no-op)
+              if (scaleDirection < 0 && ((activeAction.tierDelta && nextAction.tierDelta === 0) || (activeAction.analyticsTierDelta && nextAction.analyticsTierDelta === 0))) {
+                execRecord.fallbackAttempts = fallbackAttempts;
+                throw new Error(err.message + ' (no lower tier with capacity available)');
+              }
               const nextPolicy = validateActionAgainstPolicy(nextAction, config, cluster);
               if (!nextPolicy.allowed) {
                 execRecord.fallbackAttempts = fallbackAttempts;
