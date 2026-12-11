@@ -13,12 +13,12 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 41 |
-| Passed | 7 |
+| Passed | 8 |
 | Failed | 0 |
 | In progress | 0 |
 | Blocked / N/A | 0 |
 | Not started | 36 |
-| **Coverage** | **7 / 41 (17%)** (`T08` partial) |
+| **Coverage** | **8 / 41 (20%)** (`T08`, `T34` partial) |
 
 ---
 
@@ -36,7 +36,7 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T06` | P0 | 1 — Install | Least-privilege RBAC: grant `Project Cluster Manager` on `scheduler-e2e-test` only | Pass | SA `atlas-scheduler-runtime`: `ORG_READ_ONLY` org-wide, `GROUP_CLUSTER_MANAGER` only on `scheduler-e2e-test`. Zero SAs on the 6 excluded projects |
 | `T07` | P0 | 1 — Install | Org discovery & scope filters (`previewUpcomingEvents` lists `test-m10`, excludes `atlas-scheduler`, no 403) | Pass | `previewUpcomingEvents({days:7})` run in Atlas UI: `clustersScanned` 3 (= DemoEnv Cluster0, Prithvi Demo Cluster0 M0, `test-m10`). `scheduler-state` excluded. 0 events, 0 warnings (no `sched_*` tags yet). 4.3s |
 | `T08` | P0 | 1 — Install | Secret redaction: zero API keys, OAuth tokens, or webhook URLs in logs or M0 docs | Partial Pass | Preview logs contain only fn/event/data, no keys or URLs. `runScheduler` logs and `atlas_scheduler` docs still to check |
-| `T09` | P0 | 2 — Dry Run | Global `dryRun: true`: preview diff + `runScheduler` writes `dry_run` audit, cluster untouched | In progress | Tags added 17:29:34 IST on `test-m10`: `sched_tz`=`Asia_Kolkata`, `sched_test_scale`=`ONCE 2026-12-11 17.31@scale M20`. Waiting for the 17:30 IST run, then check the audit (expect `dry_run`, cluster still M10) |
+| `T09` | P0 | 2 — Dry Run | Global `dryRun: true`: preview diff + `runScheduler` writes `dry_run` audit, cluster untouched | Pass | Run `run_1796990400539_6717` at bucket `2026-12-11T12:00` (17:30 IST): `dry_run` execution for `test-m10`/`test_scale`, `source: tag:sched_test_scale`, diff M10 → M20. `test-m10` still M10 and not paused. Preview pre-check (step 1) was skipped because the window had passed by the time the tag was in place; the audit diff covers it. Post-run preview shows 0 events, as expected for a past ONCE rule |
 | `T10` | P1 | 2 — Dry Run | Per-cluster `sched_dry_run` (`true`/`false`) & `sched_enabled = false` kill-switch | Not started | — |
 | `T11` | P1 | 2 — Dry Run | `getAuditHistory` filters (`days`, `projectId`, `clusterName`, `status`) & M0 TTL indexes | Not started | — |
 | `T12` | P1 | 2 — Dry Run | Pure-JS Timezone & DST (`Asia_Kolkata`, `America_New_York`, `UTC+05.30`, `outputTimezone`) | Not started | — |
@@ -61,7 +61,7 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T31` | P1 | 7 — Security | Spend caps block `scale M200` (> `maxInstanceSize`) and `disk 4096` (> `maxDiskSizeGB`) | Not started | — |
 | `T32` | P1 | 7 — Security | `protectedTags` (`environment: production`) blocks `pause` (`block_pause`) & all (`block_all`) | Not started | — |
 | `T33` | P1 | 7 — Security | Malformed tag fault isolation (`sched_broken = NOT_A_VALID_RULE` warns; valid rules still run) | Not started | — |
-| `T34` | P2 | 8 — Alerts | Run summary webhook (Google Chat tested; Slack/Teams/Discord/generic untested → max `Partial Pass`) & `webhookMode` | Not started | — |
+| `T34` | P2 | 8 — Alerts | Run summary webhook (Google Chat tested; Slack/Teams/Discord/generic untested → max `Partial Pass`) & `webhookMode` | Partial Pass | Google Chat run summary received: `DRY RUN | Bucket 2026-12-11T12:00 | Scanned 3 | Applied 0 | DryRun 1 | Skipped 0 | Errors 0` with the `[DRY_RUN]` line. Slack, Teams, Discord, and generic webhooks are untested |
 | `T35` | P2 | 8 — Alerts | Daily 9 AM 24h digest in `defaultTimezone` + daily idempotency lock (`daily_digest:YYYY-MM-DD`) | Not started | — |
 | `T36` | P1 | 8 — Alerts | 5-function modular delegation (`runScheduler` → `evaluateAndApplyCluster` + `sendNotifications`) | Not started | — |
 | `T37` | P1 | 9 — Upgrade | `npm run upgrade -- --dry-run` (reads bundle version, `Touches Secrets: NO`, `Touches M0 State: NO`) | Not started | — |
@@ -339,6 +339,7 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-11 17:33 | `T09`, `T34` | Pass / Partial | Dry-run audit row and Google Chat summary confirmed. `test-m10` still M10. Only Google Chat tested |
 | 2026-12-11 17:30 | `T09` | In progress | Tags added at 17:29:34 IST for the 17:30 run (ONCE 17.31, scale M20, dry run) |
 | 2026-12-11 17:28 | `T07`, `T08` | Pass / Partial | Atlas UI preview: `clustersScanned` 3, `scheduler-state` excluded, 0 events, 0 warnings. Preview logs clean |
 | 2026-12-11 17:40 | `T04`, `T05`, `T06` | Pass | Fresh install (user ran it). Verified read-only: Atlas resources, App Services functions (bundle 1.0.7), values, secrets, `*/15` trigger, and SA scope. Secret values can't be read back, so the `WEBHOOK_URL` content is unverified |
