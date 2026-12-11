@@ -2,6 +2,19 @@
 
 All notable changes to **Atlas Scheduler** are documented in this file.
 
+## [1.0.1]
+### Added
+- Analytics-only tier scaling (`scale analytics_tier ...`) and relative tier stepping (`+N`/`-N`, `up`/`down`).
+- Automatic tier fallback on capacity and invalid-tier errors (scale up, scale down, and explicit tiers).
+- Dedicated Atlas Search node scaling (`scale search ...`, `search_nodes`).
+- Snooze (`sched_snooze_until`), org-wide `blackoutWindows`, per-cluster min/max tier bounds, and fallback to autoscaling bounds.
+- Auto-cleanup of expired `ONCE` tags (`autoCleanupOneTimeTags`).
+- Richer webhook notifications with per-execution highlights.
+- `npm run grant:projects` to grant the runtime Service Account on new projects.
+
+### Removed
+- Backup, PITR, and BI Connector example tags (`enable_pitr` preset removed).
+
 ## [Unreleased]
 ### Fixed
 - Installer now runs every App Services change inside one deployment draft and deploys it atomically; any failure discards the draft.
