@@ -26,6 +26,20 @@ const MODULES = [
   'schedulerEngine'
 ];
 
+// App Services rejects function source over 100,000 characters. Shrink module source by dropping
+// full-line comments, blank lines, and leading indentation. This is safe because no module in src/
+// contains a multi-line template literal (enforced by test/bundleSize.test.js), and JS line
+// breaks and automatic semicolon insertion do not depend on indentation.
+const MAX_FUNCTION_SOURCE_CHARS = 100000;
+
+function compactModuleSource(code) {
+  return code
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && line.indexOf('//') !== 0)
+    .join('\n');
+}
+
 function buildModuleRegistry() {
   const parts = [];
   parts.push('var __modules = {};');
@@ -42,7 +56,7 @@ function buildModuleRegistry() {
   parts.push('}');
 
   for (const mod of MODULES) {
-    const code = fs.readFileSync(path.join(srcDir, `${mod}.js`), 'utf8');
+    const code = compactModuleSource(fs.readFileSync(path.join(srcDir, `${mod}.js`), 'utf8'));
     parts.push(`__modules[${JSON.stringify(mod)}] = { loaded: false, exports: null, fn: function(require, module, exports) {\n${code}\n} };`);
   }
   return parts.join('\n');
@@ -150,6 +164,12 @@ exports = async function(options) {
 };
 
 for (const [name, content] of Object.entries(FUNCTIONS)) {
+  if (content.length > MAX_FUNCTION_SOURCE_CHARS) {
+    throw new Error(
+      `${name} bundle is ${content.length} characters; App Services allows at most ${MAX_FUNCTION_SOURCE_CHARS}. ` +
+        'Trim module code in src/ before deploying.'
+    );
+  }
   const filePath = path.join(outDir, `${name}.js`);
   fs.writeFileSync(filePath, content, 'utf8');
   console.log(`Built ${path.relative(rootDir, filePath)}`);

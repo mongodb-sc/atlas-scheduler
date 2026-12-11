@@ -2,6 +2,11 @@
 
 All notable changes to **Atlas Scheduler** are documented in this file.
 
+## [1.0.4]
+### Fixed
+- Function bundles exceeded App Services' 100,000-character source limit (`PUT .../functions` returned 400 during `npm run upgrade`). The build now strips full-line comments, blank lines, and indentation from bundled module source, bundles are about 87 KB, and `build-functions.mjs` fails the build if any bundle exceeds the limit.
+- Added `test/bundleSize.test.js` to guard the size limit, JavaScript syntax validity, and the version stamp.
+
 ## [1.0.3]
 ### Fixed
 - `npm run upgrade` and `npm run install:atlas` crashed with `parseTimezone is not a function` when prompting for the default timezone. Both scripts now use `isSupportedTimezone` from `src/timezone.js`.

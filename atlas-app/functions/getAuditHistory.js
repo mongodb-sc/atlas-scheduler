@@ -14,2646 +14,2384 @@ function __req(name) {
 }
 __modules["constants"] = { loaded: false, exports: null, fn: function(require, module, exports) {
 'use strict';
-
 const DEFAULT_CONFIG = {
-  dryRun: true,
-  windowMinutes: 15,
-  atlasApiVersion: '2025-03-12',
-  authMode: 'auto', // 'auto' | 'oauth' | 'digest'
-  includedProjectIds: [],
-  excludedProjectIds: [],
-  excludedClusterNames: [],
-  protectedTags: [
-    { key: 'environment', value: 'production' },
-    { key: 'env', value: 'prod' }
-  ],
-  protectedTagMode: 'block_pause', // 'block_all' | 'block_pause' | 'none'
-  blockedPatchPaths: [
-    'terminationProtectionEnabled',
-    'mongoDBMajorVersion',
-    'encryptionAtRestProvider',
-    'paused'
-  ],
-  blockDisablingBackups: true,
-  maxInstanceSize: 'M80',
-  maxDiskSizeGB: 2048,
-  autoCleanupOneTimeTags: true,
-  blackoutWindows: [],
-  defaultTimezone: 'UTC',
-  dailyDigestEnabled: true,
-  dailyDigestHour: 9,
-  auditRetentionDays: 90,
-  webhookMode: 'actions_and_errors', // 'errors_only' | 'actions_and_errors' | 'all' | 'off'
-  webhookChannel: 'auto', // 'auto' | 'slack' | 'google_chat' | 'teams' | 'discord' | 'generic'
-  maxRuntimeSeconds: 240,
-  stateDbName: 'atlas_scheduler',
-  stateServiceName: 'mongodb-atlas'
+dryRun: true,
+windowMinutes: 15,
+atlasApiVersion: '2025-03-12',
+authMode: 'auto', // 'auto' | 'oauth' | 'digest'
+includedProjectIds: [],
+excludedProjectIds: [],
+excludedClusterNames: [],
+protectedTags: [
+{ key: 'environment', value: 'production' },
+{ key: 'env', value: 'prod' }
+],
+protectedTagMode: 'block_pause', // 'block_all' | 'block_pause' | 'none'
+blockedPatchPaths: [
+'terminationProtectionEnabled',
+'mongoDBMajorVersion',
+'encryptionAtRestProvider',
+'paused'
+],
+blockDisablingBackups: true,
+maxInstanceSize: 'M80',
+maxDiskSizeGB: 2048,
+autoCleanupOneTimeTags: true,
+blackoutWindows: [],
+defaultTimezone: 'UTC',
+dailyDigestEnabled: true,
+dailyDigestHour: 9,
+auditRetentionDays: 90,
+webhookMode: 'actions_and_errors', // 'errors_only' | 'actions_and_errors' | 'all' | 'off'
+webhookChannel: 'auto', // 'auto' | 'slack' | 'google_chat' | 'teams' | 'discord' | 'generic'
+maxRuntimeSeconds: 240,
+stateDbName: 'atlas_scheduler',
+stateServiceName: 'mongodb-atlas'
 };
-
-// Curated Atlas App Services / Triggers supported regions + Atlas cluster region mapping & approx coordinates
 const APP_SERVICES_REGIONS = [
-  // AWS
-  { id: 'aws-us-east-1', provider: 'AWS', location: 'US-VA', atlasRegion: 'US_EAST_1', label: 'AWS — N. Virginia (us-east-1)', lat: 39.04, lon: -77.49 },
-  { id: 'aws-us-east-2', provider: 'AWS', location: 'US-VA', atlasRegion: 'US_EAST_2', label: 'AWS — Ohio (us-east-2)', lat: 40.42, lon: -82.91 },
-  { id: 'aws-us-west-2', provider: 'AWS', location: 'US-OR', atlasRegion: 'US_WEST_2', label: 'AWS — Oregon (us-west-2)', lat: 45.84, lon: -119.70 },
-  { id: 'aws-eu-west-1', provider: 'AWS', location: 'IE', atlasRegion: 'EU_WEST_1', label: 'AWS — Ireland (eu-west-1)', lat: 53.35, lon: -6.26 },
-  { id: 'aws-eu-west-2', provider: 'AWS', location: 'IE', atlasRegion: 'EU_WEST_2', label: 'AWS — London (eu-west-2)', lat: 51.51, lon: -0.13 },
-  { id: 'aws-eu-central-1', provider: 'AWS', location: 'DE-FF', atlasRegion: 'EU_CENTRAL_1', label: 'AWS — Frankfurt (eu-central-1)', lat: 50.11, lon: 8.68 },
-  { id: 'aws-ap-south-1', provider: 'AWS', location: 'IN-MB', atlasRegion: 'AP_SOUTH_1', label: 'AWS — Mumbai (ap-south-1)', lat: 19.08, lon: 72.88 },
-  { id: 'aws-ap-southeast-1', provider: 'AWS', location: 'SG', atlasRegion: 'AP_SOUTHEAST_1', label: 'AWS — Singapore (ap-southeast-1)', lat: 1.35, lon: 103.82 },
-  { id: 'aws-ap-southeast-2', provider: 'AWS', location: 'AU', atlasRegion: 'AP_SOUTHEAST_2', label: 'AWS — Sydney (ap-southeast-2)', lat: -33.87, lon: 151.21 },
-  { id: 'aws-sa-east-1', provider: 'AWS', location: 'BR-SP', atlasRegion: 'SA_EAST_1', label: 'AWS — São Paulo (sa-east-1)', lat: -23.55, lon: -46.63 },
-  // Azure
-  { id: 'azure-eastus2', provider: 'AZURE', location: 'US-VA', atlasRegion: 'US_EAST_2', label: 'Azure — East US 2 (eastus2)', lat: 36.67, lon: -78.39 },
-  { id: 'azure-westus', provider: 'AZURE', location: 'US-OR', atlasRegion: 'US_WEST', label: 'Azure — West US (westus)', lat: 37.78, lon: -122.42 },
-  { id: 'azure-westeurope', provider: 'AZURE', location: 'DE-FF', atlasRegion: 'EUROPE_WEST', label: 'Azure — West Europe (westeurope)', lat: 52.37, lon: 4.90 },
-  { id: 'azure-eastasia', provider: 'AZURE', location: 'SG', atlasRegion: 'EAST_ASIA', label: 'Azure — East Asia (eastasia)', lat: 22.32, lon: 114.17 },
-  { id: 'azure-southeastasia', provider: 'AZURE', location: 'SG', atlasRegion: 'SOUTHEAST_ASIA', label: 'Azure — Southeast Asia (southeastasia)', lat: 1.35, lon: 103.82 },
-  // GCP
-  { id: 'gcp-us-central1', provider: 'GCP', location: 'US-VA', atlasRegion: 'CENTRAL_US', label: 'GCP — Iowa (us-central1)', lat: 41.26, lon: -95.86 },
-  { id: 'gcp-us-east4', provider: 'GCP', location: 'US-VA', atlasRegion: 'US_EAST_4', label: 'GCP — N. Virginia (us-east4)', lat: 39.04, lon: -77.49 },
-  { id: 'gcp-us-west1', provider: 'GCP', location: 'US-OR', atlasRegion: 'WESTERN_US', label: 'GCP — Oregon (us-west1)', lat: 45.60, lon: -121.18 },
-  { id: 'gcp-europe-west1', provider: 'GCP', location: 'DE-FF', atlasRegion: 'WESTERN_EUROPE', label: 'GCP — Belgium (europe-west1)', lat: 50.45, lon: 3.82 },
-  { id: 'gcp-asia-south1', provider: 'GCP', location: 'IN-MB', atlasRegion: 'ASIA_SOUTH_1', label: 'GCP — Mumbai (asia-south1)', lat: 19.08, lon: 72.88 }
+{ id: 'aws-us-east-1', provider: 'AWS', location: 'US-VA', atlasRegion: 'US_EAST_1', label: 'AWS — N. Virginia (us-east-1)', lat: 39.04, lon: -77.49 },
+{ id: 'aws-us-east-2', provider: 'AWS', location: 'US-VA', atlasRegion: 'US_EAST_2', label: 'AWS — Ohio (us-east-2)', lat: 40.42, lon: -82.91 },
+{ id: 'aws-us-west-2', provider: 'AWS', location: 'US-OR', atlasRegion: 'US_WEST_2', label: 'AWS — Oregon (us-west-2)', lat: 45.84, lon: -119.70 },
+{ id: 'aws-eu-west-1', provider: 'AWS', location: 'IE', atlasRegion: 'EU_WEST_1', label: 'AWS — Ireland (eu-west-1)', lat: 53.35, lon: -6.26 },
+{ id: 'aws-eu-west-2', provider: 'AWS', location: 'IE', atlasRegion: 'EU_WEST_2', label: 'AWS — London (eu-west-2)', lat: 51.51, lon: -0.13 },
+{ id: 'aws-eu-central-1', provider: 'AWS', location: 'DE-FF', atlasRegion: 'EU_CENTRAL_1', label: 'AWS — Frankfurt (eu-central-1)', lat: 50.11, lon: 8.68 },
+{ id: 'aws-ap-south-1', provider: 'AWS', location: 'IN-MB', atlasRegion: 'AP_SOUTH_1', label: 'AWS — Mumbai (ap-south-1)', lat: 19.08, lon: 72.88 },
+{ id: 'aws-ap-southeast-1', provider: 'AWS', location: 'SG', atlasRegion: 'AP_SOUTHEAST_1', label: 'AWS — Singapore (ap-southeast-1)', lat: 1.35, lon: 103.82 },
+{ id: 'aws-ap-southeast-2', provider: 'AWS', location: 'AU', atlasRegion: 'AP_SOUTHEAST_2', label: 'AWS — Sydney (ap-southeast-2)', lat: -33.87, lon: 151.21 },
+{ id: 'aws-sa-east-1', provider: 'AWS', location: 'BR-SP', atlasRegion: 'SA_EAST_1', label: 'AWS — São Paulo (sa-east-1)', lat: -23.55, lon: -46.63 },
+{ id: 'azure-eastus2', provider: 'AZURE', location: 'US-VA', atlasRegion: 'US_EAST_2', label: 'Azure — East US 2 (eastus2)', lat: 36.67, lon: -78.39 },
+{ id: 'azure-westus', provider: 'AZURE', location: 'US-OR', atlasRegion: 'US_WEST', label: 'Azure — West US (westus)', lat: 37.78, lon: -122.42 },
+{ id: 'azure-westeurope', provider: 'AZURE', location: 'DE-FF', atlasRegion: 'EUROPE_WEST', label: 'Azure — West Europe (westeurope)', lat: 52.37, lon: 4.90 },
+{ id: 'azure-eastasia', provider: 'AZURE', location: 'SG', atlasRegion: 'EAST_ASIA', label: 'Azure — East Asia (eastasia)', lat: 22.32, lon: 114.17 },
+{ id: 'azure-southeastasia', provider: 'AZURE', location: 'SG', atlasRegion: 'SOUTHEAST_ASIA', label: 'Azure — Southeast Asia (southeastasia)', lat: 1.35, lon: 103.82 },
+{ id: 'gcp-us-central1', provider: 'GCP', location: 'US-VA', atlasRegion: 'CENTRAL_US', label: 'GCP — Iowa (us-central1)', lat: 41.26, lon: -95.86 },
+{ id: 'gcp-us-east4', provider: 'GCP', location: 'US-VA', atlasRegion: 'US_EAST_4', label: 'GCP — N. Virginia (us-east4)', lat: 39.04, lon: -77.49 },
+{ id: 'gcp-us-west1', provider: 'GCP', location: 'US-OR', atlasRegion: 'WESTERN_US', label: 'GCP — Oregon (us-west1)', lat: 45.60, lon: -121.18 },
+{ id: 'gcp-europe-west1', provider: 'GCP', location: 'DE-FF', atlasRegion: 'WESTERN_EUROPE', label: 'GCP — Belgium (europe-west1)', lat: 50.45, lon: 3.82 },
+{ id: 'gcp-asia-south1', provider: 'GCP', location: 'IN-MB', atlasRegion: 'ASIA_SOUTH_1', label: 'GCP — Mumbai (asia-south1)', lat: 19.08, lon: 72.88 }
 ];
-
 const OUTBOUND_IP_DOCS_URL = 'https://www.mongodb.com/docs/atlas/atlas-ui/triggers/functions/security';
-
 const DEDICATED_M_TIERS = [
-  'M10', 'M20', 'M30', 'M40', 'M50', 'M60', 'M80', 'M100', 'M140', 'M200', 'M300', 'M400', 'M700'
+'M10', 'M20', 'M30', 'M40', 'M50', 'M60', 'M80', 'M100', 'M140', 'M200', 'M300', 'M400', 'M700'
 ];
-
 const DEDICATED_R_TIERS = [
-  'R40', 'R50', 'R60', 'R80', 'R200', 'R300', 'R400', 'R700'
+'R40', 'R50', 'R60', 'R80', 'R200', 'R300', 'R400', 'R700'
 ];
-
 const SEARCH_HIGHCPU_TIERS = [
-  'S20_HIGHCPU_NVME', 'S30_HIGHCPU_NVME', 'S40_HIGHCPU_NVME',
-  'S50_HIGHCPU_NVME', 'S60_HIGHCPU_NVME', 'S80_HIGHCPU_NVME'
+'S20_HIGHCPU_NVME', 'S30_HIGHCPU_NVME', 'S40_HIGHCPU_NVME',
+'S50_HIGHCPU_NVME', 'S60_HIGHCPU_NVME', 'S80_HIGHCPU_NVME'
 ];
-
 const SEARCH_LOWCPU_TIERS = [
-  'S30_LOWCPU_NVME', 'S40_LOWCPU_NVME', 'S50_LOWCPU_NVME', 'S60_LOWCPU_NVME',
-  'S80_LOWCPU_NVME', 'S90_LOWCPU_NVME', 'S100_LOWCPU_NVME', 'S110_LOWCPU_NVME'
+'S30_LOWCPU_NVME', 'S40_LOWCPU_NVME', 'S50_LOWCPU_NVME', 'S60_LOWCPU_NVME',
+'S80_LOWCPU_NVME', 'S90_LOWCPU_NVME', 'S100_LOWCPU_NVME', 'S110_LOWCPU_NVME'
 ];
-
 const INSTANCE_TIER_ORDER = [
-  'M0', 'M2', 'M5', 'FLEX'
+'M0', 'M2', 'M5', 'FLEX'
 ].concat(DEDICATED_M_TIERS, DEDICATED_R_TIERS);
-
 function stepInstanceTier(currentTier, delta) {
-  if (!currentTier || !delta) return null;
-  const upper = String(currentTier).toUpperCase();
-  const isNvme = /_NVME$/.test(upper);
-  const base = upper.replace(/_NVME$/, '');
-  const ladder = DEDICATED_M_TIERS.indexOf(base) !== -1
-    ? DEDICATED_M_TIERS
-    : (DEDICATED_R_TIERS.indexOf(base) !== -1 ? DEDICATED_R_TIERS : null);
-  if (!ladder) return null;
-  const idx = ladder.indexOf(base);
-  const nextIdx = Math.max(0, Math.min(ladder.length - 1, idx + delta));
-  return ladder[nextIdx] + (isNvme ? '_NVME' : '');
+if (!currentTier || !delta) return null;
+const upper = String(currentTier).toUpperCase();
+const isNvme = /_NVME$/.test(upper);
+const base = upper.replace(/_NVME$/, '');
+const ladder = DEDICATED_M_TIERS.indexOf(base) !== -1
+? DEDICATED_M_TIERS
+: (DEDICATED_R_TIERS.indexOf(base) !== -1 ? DEDICATED_R_TIERS : null);
+if (!ladder) return null;
+const idx = ladder.indexOf(base);
+const nextIdx = Math.max(0, Math.min(ladder.length - 1, idx + delta));
+return ladder[nextIdx] + (isNvme ? '_NVME' : '');
 }
-
 function stepSearchTier(currentTier, delta) {
-  if (!currentTier || !delta) return null;
-  const upper = String(currentTier).toUpperCase();
-  const ladder = SEARCH_HIGHCPU_TIERS.indexOf(upper) !== -1
-    ? SEARCH_HIGHCPU_TIERS
-    : (SEARCH_LOWCPU_TIERS.indexOf(upper) !== -1 ? SEARCH_LOWCPU_TIERS : null);
-  if (!ladder) return null;
-  const idx = ladder.indexOf(upper);
-  const nextIdx = Math.max(0, Math.min(ladder.length - 1, idx + delta));
-  return ladder[nextIdx];
+if (!currentTier || !delta) return null;
+const upper = String(currentTier).toUpperCase();
+const ladder = SEARCH_HIGHCPU_TIERS.indexOf(upper) !== -1
+? SEARCH_HIGHCPU_TIERS
+: (SEARCH_LOWCPU_TIERS.indexOf(upper) !== -1 ? SEARCH_LOWCPU_TIERS : null);
+if (!ladder) return null;
+const idx = ladder.indexOf(upper);
+const nextIdx = Math.max(0, Math.min(ladder.length - 1, idx + delta));
+return ladder[nextIdx];
 }
-
 module.exports = {
-  DEFAULT_CONFIG,
-  APP_SERVICES_REGIONS,
-  OUTBOUND_IP_DOCS_URL,
-  DEDICATED_M_TIERS,
-  DEDICATED_R_TIERS,
-  SEARCH_HIGHCPU_TIERS,
-  SEARCH_LOWCPU_TIERS,
-  INSTANCE_TIER_ORDER,
-  stepInstanceTier,
-  stepSearchTier
+DEFAULT_CONFIG,
+APP_SERVICES_REGIONS,
+OUTBOUND_IP_DOCS_URL,
+DEDICATED_M_TIERS,
+DEDICATED_R_TIERS,
+SEARCH_HIGHCPU_TIERS,
+SEARCH_LOWCPU_TIERS,
+INSTANCE_TIER_ORDER,
+stepInstanceTier,
+stepSearchTier
 };
-
 } };
 __modules["timezone"] = { loaded: false, exports: null, fn: function(require, module, exports) {
 'use strict';
-
-// Pure-JS timezone & DST engine (zero Intl dependency for Atlas Functions compatibility)
-
 function nthWeekdayOfMonthUtc(year, month1, weekday0, nth, hourUtc) {
-  // month1: 1..12, weekday0: 0(Sun)..6(Sat), nth: 1..5 or -1 (last)
-  if (nth > 0) {
-    const firstDow = new Date(Date.UTC(year, month1 - 1, 1)).getUTCDay();
-    const diff = (weekday0 - firstDow + 7) % 7;
-    const day = 1 + diff + (nth - 1) * 7;
-    return Date.UTC(year, month1 - 1, day, hourUtc, 0, 0);
-  }
-  // last weekday of month
-  const lastDate = new Date(Date.UTC(year, month1, 0));
-  const lastDay = lastDate.getUTCDate();
-  const lastDow = lastDate.getUTCDay();
-  const diff = (lastDow - weekday0 + 7) % 7;
-  const day = lastDay - diff;
-  return Date.UTC(year, month1 - 1, day, hourUtc, 0, 0);
+if (nth > 0) {
+const firstDow = new Date(Date.UTC(year, month1 - 1, 1)).getUTCDay();
+const diff = (weekday0 - firstDow + 7) % 7;
+const day = 1 + diff + (nth - 1) * 7;
+return Date.UTC(year, month1 - 1, day, hourUtc, 0, 0);
 }
-
-// DST rule calculators return true if utcMs is within DST
+const lastDate = new Date(Date.UTC(year, month1, 0));
+const lastDay = lastDate.getUTCDate();
+const lastDow = lastDate.getUTCDay();
+const diff = (lastDow - weekday0 + 7) % 7;
+const day = lastDay - diff;
+return Date.UTC(year, month1 - 1, day, hourUtc, 0, 0);
+}
 const DST_RULES = {
-  // US/Canada: 2nd Sunday March 02:00 local -> 1st Sunday Nov 02:00 local
-  US: function (utcMs, stdOffsetMin) {
-    const y = new Date(utcMs).getUTCFullYear();
-    const startUtc = nthWeekdayOfMonthUtc(y, 3, 0, 2, 2) - stdOffsetMin * 60000;
-    const endUtc = nthWeekdayOfMonthUtc(y, 11, 0, 1, 2) - (stdOffsetMin + 60) * 60000;
-    return utcMs >= startUtc && utcMs < endUtc;
-  },
-  // EU/UK: Last Sunday March 01:00 UTC -> Last Sunday October 01:00 UTC
-  EU: function (utcMs) {
-    const y = new Date(utcMs).getUTCFullYear();
-    const startUtc = nthWeekdayOfMonthUtc(y, 3, 0, -1, 1);
-    const endUtc = nthWeekdayOfMonthUtc(y, 10, 0, -1, 1);
-    return utcMs >= startUtc && utcMs < endUtc;
-  },
-  // Australia (Sydney/Melbourne): 1st Sunday Oct 02:00 local -> 1st Sunday Apr 03:00 local (southern hemisphere)
-  AU: function (utcMs, stdOffsetMin) {
-    const y = new Date(utcMs).getUTCFullYear();
-    const endUtc = nthWeekdayOfMonthUtc(y, 4, 0, 1, 3) - (stdOffsetMin + 60) * 60000;
-    const startUtc = nthWeekdayOfMonthUtc(y, 10, 0, 1, 2) - stdOffsetMin * 60000;
-    return utcMs >= startUtc || utcMs < endUtc;
-  }
+US: function (utcMs, stdOffsetMin) {
+const y = new Date(utcMs).getUTCFullYear();
+const startUtc = nthWeekdayOfMonthUtc(y, 3, 0, 2, 2) - stdOffsetMin * 60000;
+const endUtc = nthWeekdayOfMonthUtc(y, 11, 0, 1, 2) - (stdOffsetMin + 60) * 60000;
+return utcMs >= startUtc && utcMs < endUtc;
+},
+EU: function (utcMs) {
+const y = new Date(utcMs).getUTCFullYear();
+const startUtc = nthWeekdayOfMonthUtc(y, 3, 0, -1, 1);
+const endUtc = nthWeekdayOfMonthUtc(y, 10, 0, -1, 1);
+return utcMs >= startUtc && utcMs < endUtc;
+},
+AU: function (utcMs, stdOffsetMin) {
+const y = new Date(utcMs).getUTCFullYear();
+const endUtc = nthWeekdayOfMonthUtc(y, 4, 0, 1, 3) - (stdOffsetMin + 60) * 60000;
+const startUtc = nthWeekdayOfMonthUtc(y, 10, 0, 1, 2) - stdOffsetMin * 60000;
+return utcMs >= startUtc || utcMs < endUtc;
+}
 };
-
-// Curated IANA zones (underscore-normalized for Atlas resource tag compatibility)
 const IANA_ZONES = {
-  UTC: { std: 0, dst: null },
-  GMT: { std: 0, dst: null },
-  America_New_York: { std: -300, dst: 'US' },
-  America_Chicago: { std: -360, dst: 'US' },
-  America_Denver: { std: -420, dst: 'US' },
-  America_Los_Angeles: { std: -480, dst: 'US' },
-  America_Toronto: { std: -300, dst: 'US' },
-  America_Vancouver: { std: -480, dst: 'US' },
-  America_Phoenix: { std: -420, dst: null },
-  America_Sao_Paulo: { std: -180, dst: null },
-  Europe_London: { std: 0, dst: 'EU' },
-  Europe_Dublin: { std: 0, dst: 'EU' },
-  Europe_Paris: { std: 60, dst: 'EU' },
-  Europe_Berlin: { std: 60, dst: 'EU' },
-  Europe_Frankfurt: { std: 60, dst: 'EU' },
-  Europe_Amsterdam: { std: 60, dst: 'EU' },
-  Europe_Zurich: { std: 60, dst: 'EU' },
-  Europe_Stockholm: { std: 60, dst: 'EU' },
-  Asia_Dubai: { std: 240, dst: null },
-  Asia_Kolkata: { std: 330, dst: null },
-  Asia_Calcutta: { std: 330, dst: null },
-  Asia_Singapore: { std: 480, dst: null },
-  Asia_Hong_Kong: { std: 480, dst: null },
-  Asia_Tokyo: { std: 540, dst: null },
-  Asia_Seoul: { std: 540, dst: null },
-  Australia_Sydney: { std: 600, dst: 'AU' },
-  Australia_Melbourne: { std: 600, dst: 'AU' },
-  Australia_Perth: { std: 480, dst: null },
-  Pacific_Auckland: { std: 720, dst: null }
+UTC: { std: 0, dst: null },
+GMT: { std: 0, dst: null },
+America_New_York: { std: -300, dst: 'US' },
+America_Chicago: { std: -360, dst: 'US' },
+America_Denver: { std: -420, dst: 'US' },
+America_Los_Angeles: { std: -480, dst: 'US' },
+America_Toronto: { std: -300, dst: 'US' },
+America_Vancouver: { std: -480, dst: 'US' },
+America_Phoenix: { std: -420, dst: null },
+America_Sao_Paulo: { std: -180, dst: null },
+Europe_London: { std: 0, dst: 'EU' },
+Europe_Dublin: { std: 0, dst: 'EU' },
+Europe_Paris: { std: 60, dst: 'EU' },
+Europe_Berlin: { std: 60, dst: 'EU' },
+Europe_Frankfurt: { std: 60, dst: 'EU' },
+Europe_Amsterdam: { std: 60, dst: 'EU' },
+Europe_Zurich: { std: 60, dst: 'EU' },
+Europe_Stockholm: { std: 60, dst: 'EU' },
+Asia_Dubai: { std: 240, dst: null },
+Asia_Kolkata: { std: 330, dst: null },
+Asia_Calcutta: { std: 330, dst: null },
+Asia_Singapore: { std: 480, dst: null },
+Asia_Hong_Kong: { std: 480, dst: null },
+Asia_Tokyo: { std: 540, dst: null },
+Asia_Seoul: { std: 540, dst: null },
+Australia_Sydney: { std: 600, dst: 'AU' },
+Australia_Melbourne: { std: 600, dst: 'AU' },
+Australia_Perth: { std: 480, dst: null },
+Pacific_Auckland: { std: 720, dst: null }
 };
-
 const FIXED_OFFSET_RE = /^UTC([+-])(\d{1,2})(?:[.:](\d{2}))?$/i;
-
 function normalizeTimezone(tz) {
-  if (!tz || typeof tz !== 'string' || !tz.trim()) {
-    return 'UTC';
-  }
-  const trimmed = tz.trim();
-  if (FIXED_OFFSET_RE.test(trimmed)) {
-    return trimmed.toUpperCase();
-  }
-  const underscored = trimmed.replace(/\//g, '_');
-  if (IANA_ZONES[underscored]) {
-    return underscored;
-  }
-  // Case-insensitive lookup
-  const lower = underscored.toLowerCase();
-  const keys = Object.keys(IANA_ZONES);
-  for (let i = 0; i < keys.length; i++) {
-    if (keys[i].toLowerCase() === lower) {
-      return keys[i];
-    }
-  }
-  return null;
+if (!tz || typeof tz !== 'string' || !tz.trim()) {
+return 'UTC';
 }
-
+const trimmed = tz.trim();
+if (FIXED_OFFSET_RE.test(trimmed)) {
+return trimmed.toUpperCase();
+}
+const underscored = trimmed.replace(/\//g, '_');
+if (IANA_ZONES[underscored]) {
+return underscored;
+}
+const lower = underscored.toLowerCase();
+const keys = Object.keys(IANA_ZONES);
+for (let i = 0; i < keys.length; i++) {
+if (keys[i].toLowerCase() === lower) {
+return keys[i];
+}
+}
+return null;
+}
 function isSupportedTimezone(tz) {
-  return normalizeTimezone(tz) !== null;
+return normalizeTimezone(tz) !== null;
 }
-
 function getOffsetMinutes(utcDate, tz) {
-  const norm = normalizeTimezone(tz);
-  if (!norm) {
-    throw new Error('Unsupported timezone: ' + tz);
-  }
-  if (norm === 'UTC' || norm === 'GMT') {
-    return 0;
-  }
-  const match = FIXED_OFFSET_RE.exec(norm);
-  if (match) {
-    const sign = match[1] === '-' ? -1 : 1;
-    const hours = parseInt(match[2], 10);
-    const mins = match[3] ? parseInt(match[3], 10) : 0;
-    return sign * (hours * 60 + mins);
-  }
-  const zone = IANA_ZONES[norm];
-  if (!zone.dst) {
-    return zone.std;
-  }
-  const isDst = DST_RULES[zone.dst](utcDate.getTime(), zone.std);
-  return isDst ? zone.std + 60 : zone.std;
+const norm = normalizeTimezone(tz);
+if (!norm) {
+throw new Error('Unsupported timezone: ' + tz);
 }
-
+if (norm === 'UTC' || norm === 'GMT') {
+return 0;
+}
+const match = FIXED_OFFSET_RE.exec(norm);
+if (match) {
+const sign = match[1] === '-' ? -1 : 1;
+const hours = parseInt(match[2], 10);
+const mins = match[3] ? parseInt(match[3], 10) : 0;
+return sign * (hours * 60 + mins);
+}
+const zone = IANA_ZONES[norm];
+if (!zone.dst) {
+return zone.std;
+}
+const isDst = DST_RULES[zone.dst](utcDate.getTime(), zone.std);
+return isDst ? zone.std + 60 : zone.std;
+}
 function utcToLocalParts(utcDate, tz) {
-  const offsetMin = getOffsetMinutes(utcDate, tz);
-  const shifted = new Date(utcDate.getTime() + offsetMin * 60000);
-  return {
-    year: shifted.getUTCFullYear(),
-    month: shifted.getUTCMonth() + 1,
-    day: shifted.getUTCDate(),
-    hour: shifted.getUTCHours(),
-    minute: shifted.getUTCMinutes(),
-    second: shifted.getUTCSeconds(),
-    dayOfWeek: shifted.getUTCDay(),
-    offsetMinutes: offsetMin
-  };
-}
-
-function localToUtcDate(parts, tz) {
-  const approxUtcMs = Date.UTC(
-    parts.year,
-    parts.month - 1,
-    parts.day,
-    parts.hour || 0,
-    parts.minute || 0,
-    parts.second || 0
-  );
-  // Two-pass offset resolution for DST boundaries
-  const offset1 = getOffsetMinutes(new Date(approxUtcMs), tz);
-  const pass1 = approxUtcMs - offset1 * 60000;
-  const offset2 = getOffsetMinutes(new Date(pass1), tz);
-  return new Date(approxUtcMs - offset2 * 60000);
-}
-
-function formatLocalTimestamp(utcDate, tz) {
-  const p = utcToLocalParts(utcDate, tz);
-  const pad = function (n) { return n < 10 ? '0' + n : String(n); };
-  const sign = p.offsetMinutes < 0 ? '-' : '+';
-  const absOff = Math.abs(p.offsetMinutes);
-  const offH = pad(Math.floor(absOff / 60));
-  const offM = pad(absOff % 60);
-  return (
-    p.year + '-' + pad(p.month) + '-' + pad(p.day) +
-    'T' + pad(p.hour) + ':' + pad(p.minute) + ':' + pad(p.second) +
-    sign + offH + ':' + offM
-  );
-}
-
-module.exports = {
-  normalizeTimezone,
-  isSupportedTimezone,
-  getOffsetMinutes,
-  utcToLocalParts,
-  localToUtcDate,
-  formatLocalTimestamp,
-  IANA_ZONES
+const offsetMin = getOffsetMinutes(utcDate, tz);
+const shifted = new Date(utcDate.getTime() + offsetMin * 60000);
+return {
+year: shifted.getUTCFullYear(),
+month: shifted.getUTCMonth() + 1,
+day: shifted.getUTCDate(),
+hour: shifted.getUTCHours(),
+minute: shifted.getUTCMinutes(),
+second: shifted.getUTCSeconds(),
+dayOfWeek: shifted.getUTCDay(),
+offsetMinutes: offsetMin
 };
-
+}
+function localToUtcDate(parts, tz) {
+const approxUtcMs = Date.UTC(
+parts.year,
+parts.month - 1,
+parts.day,
+parts.hour || 0,
+parts.minute || 0,
+parts.second || 0
+);
+const offset1 = getOffsetMinutes(new Date(approxUtcMs), tz);
+const pass1 = approxUtcMs - offset1 * 60000;
+const offset2 = getOffsetMinutes(new Date(pass1), tz);
+return new Date(approxUtcMs - offset2 * 60000);
+}
+function formatLocalTimestamp(utcDate, tz) {
+const p = utcToLocalParts(utcDate, tz);
+const pad = function (n) { return n < 10 ? '0' + n : String(n); };
+const sign = p.offsetMinutes < 0 ? '-' : '+';
+const absOff = Math.abs(p.offsetMinutes);
+const offH = pad(Math.floor(absOff / 60));
+const offM = pad(absOff % 60);
+return (
+p.year + '-' + pad(p.month) + '-' + pad(p.day) +
+'T' + pad(p.hour) + ':' + pad(p.minute) + ':' + pad(p.second) +
+sign + offH + ':' + offM
+);
+}
+module.exports = {
+normalizeTimezone,
+isSupportedTimezone,
+getOffsetMinutes,
+utcToLocalParts,
+localToUtcDate,
+formatLocalTimestamp,
+IANA_ZONES
+};
 } };
 __modules["tagParser"] = { loaded: false, exports: null, fn: function(require, module, exports) {
 'use strict';
-
 const { normalizeTimezone, isSupportedTimezone } = require('./timezone');
-
 const DOW_MAP = {
-  SUN: 0,
-  MON: 1,
-  TUE: 2,
-  WED: 3,
-  THU: 4,
-  FRI: 5,
-  SAT: 6
+SUN: 0,
+MON: 1,
+TUE: 2,
+WED: 3,
+THU: 4,
+FRI: 5,
+SAT: 6
 };
-
 const CONTROL_KEYS = {
-  sched_enabled: true,
-  sched_tz: true,
-  sched_dry_run: true,
-  sched_preset: true,
-  sched_snooze_until: true,
-  sched_min_tier: true,
-  sched_max_tier: true,
-  sched_analytics_min_tier: true,
-  sched_analytics_max_tier: true
+sched_enabled: true,
+sched_tz: true,
+sched_dry_run: true,
+sched_preset: true,
+sched_snooze_until: true,
+sched_min_tier: true,
+sched_max_tier: true,
+sched_analytics_min_tier: true,
+sched_analytics_max_tier: true
 };
-
 function parseTime(token) {
-  const m = /^(\d{1,2})[.:](\d{2})$/.exec(token);
-  if (!m) return null;
-  const hour = parseInt(m[1], 10);
-  const minute = parseInt(m[2], 10);
-  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
-  return { hour: hour, minute: minute };
+const m = /^(\d{1,2})[.:](\d{2})$/.exec(token);
+if (!m) return null;
+const hour = parseInt(m[1], 10);
+const minute = parseInt(m[2], 10);
+if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+return { hour: hour, minute: minute };
 }
-
 function parseDaysOfWeek(expr) {
-  const upper = expr.toUpperCase();
-  const segments = upper.split('+');
-  const set = {};
-  for (let i = 0; i < segments.length; i++) {
-    const seg = segments[i].trim();
-    if (!seg) return null;
-    if (seg.indexOf('-') !== -1) {
-      const bounds = seg.split('-');
-      if (bounds.length !== 2) return null;
-      const start = DOW_MAP[bounds[0]];
-      const end = DOW_MAP[bounds[1]];
-      if (start === undefined || end === undefined) return null;
-      let cur = start;
-      for (let step = 0; step < 7; step++) {
-        set[cur] = true;
-        if (cur === end) break;
-        cur = (cur + 1) % 7;
-      }
-    } else {
-      const d = DOW_MAP[seg];
-      if (d === undefined) return null;
-      set[d] = true;
-    }
-  }
-  return Object.keys(set).map(function (k) { return parseInt(k, 10); }).sort(function (a, b) { return a - b; });
+const upper = expr.toUpperCase();
+const segments = upper.split('+');
+const set = {};
+for (let i = 0; i < segments.length; i++) {
+const seg = segments[i].trim();
+if (!seg) return null;
+if (seg.indexOf('-') !== -1) {
+const bounds = seg.split('-');
+if (bounds.length !== 2) return null;
+const start = DOW_MAP[bounds[0]];
+const end = DOW_MAP[bounds[1]];
+if (start === undefined || end === undefined) return null;
+let cur = start;
+for (let step = 0; step < 7; step++) {
+set[cur] = true;
+if (cur === end) break;
+cur = (cur + 1) % 7;
 }
-
+} else {
+const d = DOW_MAP[seg];
+if (d === undefined) return null;
+set[d] = true;
+}
+}
+return Object.keys(set).map(function (k) { return parseInt(k, 10); }).sort(function (a, b) { return a - b; });
+}
 function parseSchedule(whenStr) {
-  const trimmed = (whenStr || '').trim();
-  const tokens = trimmed.split(/\s+/);
-  if (tokens.length < 2) {
-    return { error: 'Invalid schedule expression: ' + whenStr };
-  }
-  const head = tokens[0].toUpperCase();
-
-  if (head === 'DAILY') {
-    const time = parseTime(tokens[1]);
-    if (!time) return { error: 'Invalid time in DAILY schedule: ' + tokens[1] };
-    return { type: 'DAILY', hour: time.hour, minute: time.minute };
-  }
-
-  if (head === 'ONCE') {
-    if (tokens.length < 3) return { error: 'ONCE schedule requires YYYY-MM-DD HH.MM: ' + whenStr };
-    const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(tokens[1]);
-    if (!dm) return { error: 'Invalid date in ONCE schedule: ' + tokens[1] };
-    const time = parseTime(tokens[2]);
-    if (!time) return { error: 'Invalid time in ONCE schedule: ' + tokens[2] };
-    const sched = {
-      type: 'ONCE',
-      year: parseInt(dm[1], 10),
-      month: parseInt(dm[2], 10),
-      day: parseInt(dm[3], 10),
-      hour: time.hour,
-      minute: time.minute
-    };
-    if (tokens[3]) {
-      if (!isSupportedTimezone(tokens[3])) {
-        return { error: 'Unsupported timezone in ONCE schedule: ' + tokens[3] };
-      }
-      sched.timezone = normalizeTimezone(tokens[3]);
-    }
-    return sched;
-  }
-
-  if (head === 'DOM') {
-    if (tokens.length < 3) return { error: 'DOM schedule requires day(s) and time: ' + whenStr };
-    const rawDays = tokens[1].split('+');
-    const days = [];
-    for (let i = 0; i < rawDays.length; i++) {
-      const n = parseInt(rawDays[i], 10);
-      if (isNaN(n) || n < 1 || n > 31) return { error: 'Invalid day of month: ' + rawDays[i] };
-      days.push(n);
-    }
-    const time = parseTime(tokens[2]);
-    if (!time) return { error: 'Invalid time in DOM schedule: ' + tokens[2] };
-    return { type: 'DOM', daysOfMonth: days, hour: time.hour, minute: time.minute };
-  }
-
-  // Otherwise assume days-of-week expression (e.g., MON-FRI 08.00)
-  const dows = parseDaysOfWeek(head);
-  if (!dows || dows.length === 0) {
-    return { error: 'Unrecognized schedule prefix: ' + tokens[0] };
-  }
-  const time = parseTime(tokens[1]);
-  if (!time) return { error: 'Invalid time in DOW schedule: ' + tokens[1] };
-  return { type: 'DOW', daysOfWeek: dows, hour: time.hour, minute: time.minute };
+const trimmed = (whenStr || '').trim();
+const tokens = trimmed.split(/\s+/);
+if (tokens.length < 2) {
+return { error: 'Invalid schedule expression: ' + whenStr };
 }
-
+const head = tokens[0].toUpperCase();
+if (head === 'DAILY') {
+const time = parseTime(tokens[1]);
+if (!time) return { error: 'Invalid time in DAILY schedule: ' + tokens[1] };
+return { type: 'DAILY', hour: time.hour, minute: time.minute };
+}
+if (head === 'ONCE') {
+if (tokens.length < 3) return { error: 'ONCE schedule requires YYYY-MM-DD HH.MM: ' + whenStr };
+const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(tokens[1]);
+if (!dm) return { error: 'Invalid date in ONCE schedule: ' + tokens[1] };
+const time = parseTime(tokens[2]);
+if (!time) return { error: 'Invalid time in ONCE schedule: ' + tokens[2] };
+const sched = {
+type: 'ONCE',
+year: parseInt(dm[1], 10),
+month: parseInt(dm[2], 10),
+day: parseInt(dm[3], 10),
+hour: time.hour,
+minute: time.minute
+};
+if (tokens[3]) {
+if (!isSupportedTimezone(tokens[3])) {
+return { error: 'Unsupported timezone in ONCE schedule: ' + tokens[3] };
+}
+sched.timezone = normalizeTimezone(tokens[3]);
+}
+return sched;
+}
+if (head === 'DOM') {
+if (tokens.length < 3) return { error: 'DOM schedule requires day(s) and time: ' + whenStr };
+const rawDays = tokens[1].split('+');
+const days = [];
+for (let i = 0; i < rawDays.length; i++) {
+const n = parseInt(rawDays[i], 10);
+if (isNaN(n) || n < 1 || n > 31) return { error: 'Invalid day of month: ' + rawDays[i] };
+days.push(n);
+}
+const time = parseTime(tokens[2]);
+if (!time) return { error: 'Invalid time in DOM schedule: ' + tokens[2] };
+return { type: 'DOM', daysOfMonth: days, hour: time.hour, minute: time.minute };
+}
+const dows = parseDaysOfWeek(head);
+if (!dows || dows.length === 0) {
+return { error: 'Unrecognized schedule prefix: ' + tokens[0] };
+}
+const time = parseTime(tokens[1]);
+if (!time) return { error: 'Invalid time in DOW schedule: ' + tokens[1] };
+return { type: 'DOW', daysOfWeek: dows, hour: time.hour, minute: time.minute };
+}
 function coercePrimitive(valStr) {
-  const lower = valStr.toLowerCase();
-  if (lower === 'true') return true;
-  if (lower === 'false') return false;
-  if (/^-?\d+(\.\d+)?$/.test(valStr)) return Number(valStr);
-  return valStr;
+const lower = valStr.toLowerCase();
+if (lower === 'true') return true;
+if (lower === 'false') return false;
+if (/^-?\d+(\.\d+)?$/.test(valStr)) return Number(valStr);
+return valStr;
 }
-
 const TIER_NAME_RE = /^[mr]\d+(_nvme)?$/i;
 const SEARCH_TIER_NAME_RE = /^s\d+_(highcpu|lowcpu)_nvme$/i;
 const TIER_DELTA_RE = /^([+-])(\d+)$/;
-
 function parseTierDelta(token) {
-  const m = TIER_DELTA_RE.exec(token || '');
-  if (!m) return null;
-  const n = parseInt(m[2], 10);
-  if (n === 0) return { error: 'Tier step delta must be non-zero: ' + token };
-  return { delta: m[1] === '-' ? -n : n };
+const m = TIER_DELTA_RE.exec(token || '');
+if (!m) return null;
+const n = parseInt(m[2], 10);
+if (n === 0) return { error: 'Tier step delta must be non-zero: ' + token };
+return { delta: m[1] === '-' ? -n : n };
 }
-
 function parseAction(actionStr, presets) {
-  const trimmed = (actionStr || '').trim();
-  if (!trimmed) return { error: 'Empty action' };
-  const lower = trimmed.toLowerCase();
-
-  if (lower === 'pause') return { type: 'pause' };
-  if (lower === 'resume') return { type: 'resume' };
-
-  if (lower.indexOf('scale ') === 0) {
-    const rest = trimmed.slice(6).trim();
-    const parts = rest.split(';').map(function (s) { return s.trim(); }).filter(Boolean);
-    const action = { type: 'scale' };
-
-    for (let i = 0; i < parts.length; i++) {
-      const seg = parts[i];
-      const tokens = seg.split(/\s+/);
-      const key = tokens[0].toLowerCase();
-      if (i === 0 && TIER_NAME_RE.test(tokens[0])) {
-        action.instanceSize = tokens[0].toUpperCase();
-      } else if (i === 0 && TIER_DELTA_RE.test(tokens[0])) {
-        const d = parseTierDelta(tokens[0]);
-        if (d.error) return { error: d.error };
-        action.tierDelta = d.delta;
-      } else if (key === 'up' || key === 'down') {
-        const rawSteps = tokens[1] !== undefined ? tokens[1] : '1';
-        if (!/^\d+$/.test(rawSteps)) return { error: 'Invalid tier step count: ' + seg };
-        const steps = parseInt(rawSteps, 10);
-        if (steps <= 0) return { error: 'Tier step count must be positive: ' + seg };
-        action.tierDelta = key === 'up' ? steps : -steps;
-      } else if (key === 'tier' || key === 'size') {
-        const val = tokens[1] || '';
-        if (TIER_DELTA_RE.test(val)) {
-          const d = parseTierDelta(val);
-          if (d.error) return { error: d.error };
-          action.tierDelta = d.delta;
-        } else if (TIER_NAME_RE.test(val)) {
-          action.instanceSize = val.toUpperCase();
-        } else {
-          return { error: 'Invalid tier value: ' + seg };
-        }
-      } else if (key === 'analytics_tier' || key === 'analytics_size') {
-        const val = tokens[1] || '';
-        if (val.toLowerCase() === 'up' || val.toLowerCase() === 'down') {
-          const rawSteps = tokens[2] !== undefined ? tokens[2] : '1';
-          if (!/^\d+$/.test(rawSteps)) return { error: 'Invalid analytics tier step count: ' + seg };
-          const steps = parseInt(rawSteps, 10);
-          if (steps <= 0) return { error: 'Analytics tier step count must be positive: ' + seg };
-          action.analyticsTierDelta = val.toLowerCase() === 'up' ? steps : -steps;
-        } else if (TIER_DELTA_RE.test(val)) {
-          const d = parseTierDelta(val);
-          if (d.error) return { error: d.error };
-          action.analyticsTierDelta = d.delta;
-        } else if (TIER_NAME_RE.test(val)) {
-          action.analyticsInstanceSize = val.toUpperCase();
-        } else {
-          return { error: 'Invalid analytics tier value: ' + seg };
-        }
-      } else if (key === 'disk') {
-        const gb = Number(tokens[1]);
-        if (isNaN(gb) || gb <= 0) return { error: 'Invalid disk size: ' + seg };
-        action.diskSizeGB = gb;
-      } else if (key === 'iops') {
-        const iops = Number(tokens[1]);
-        if (isNaN(iops) || iops <= 0) return { error: 'Invalid iops: ' + seg };
-        action.diskIOPS = iops;
-      } else if (key === 'nodes') {
-        const n = parseInt(tokens[1], 10);
-        if (isNaN(n) || n < 3) return { error: 'Invalid electable nodes: ' + seg };
-        action.electableNodes = n;
-      } else if (key === 'ro') {
-        const n = parseInt(tokens[1], 10);
-        if (isNaN(n) || n < 0) return { error: 'Invalid read-only nodes: ' + seg };
-        action.readOnlyNodes = n;
-      } else if (key === 'analytics') {
-        const val = tokens[1] || '';
-        if (val.toLowerCase() === 'up' || val.toLowerCase() === 'down') {
-          const rawSteps = tokens[2] !== undefined ? tokens[2] : '1';
-          if (!/^\d+$/.test(rawSteps)) return { error: 'Invalid analytics tier step count: ' + seg };
-          const steps = parseInt(rawSteps, 10);
-          if (steps <= 0) return { error: 'Analytics tier step count must be positive: ' + seg };
-          action.analyticsTierDelta = val.toLowerCase() === 'up' ? steps : -steps;
-        } else if (TIER_DELTA_RE.test(val)) {
-          const d = parseTierDelta(val);
-          if (d.error) return { error: d.error };
-          action.analyticsTierDelta = d.delta;
-        } else if (TIER_NAME_RE.test(val)) {
-          action.analyticsInstanceSize = val.toUpperCase();
-        } else {
-          const n = parseInt(val, 10);
-          if (isNaN(n) || n < 0) return { error: 'Invalid analytics parameter: ' + seg };
-          action.analyticsNodes = n;
-        }
-      } else if (key === 'search' || key === 'search_tier') {
-        const val = tokens[1] || '';
-        if (val.toLowerCase() === 'up' || val.toLowerCase() === 'down') {
-          const rawSteps = tokens[2] !== undefined ? tokens[2] : '1';
-          if (!/^\d+$/.test(rawSteps)) return { error: 'Invalid search tier step count: ' + seg };
-          const steps = parseInt(rawSteps, 10);
-          if (steps <= 0) return { error: 'Search tier step count must be positive: ' + seg };
-          action.searchTierDelta = val.toLowerCase() === 'up' ? steps : -steps;
-        } else if (TIER_DELTA_RE.test(val)) {
-          const d = parseTierDelta(val);
-          if (d.error) return { error: d.error };
-          action.searchTierDelta = d.delta;
-        } else if (SEARCH_TIER_NAME_RE.test(val)) {
-          action.searchInstanceSize = val.toUpperCase();
-        } else {
-          return { error: 'Invalid search tier value: ' + seg };
-        }
-      } else if (key === 'search_nodes') {
-        const n = parseInt(tokens[1], 10);
-        if (isNaN(n) || n < 2) return { error: 'Invalid search nodes (minimum 2): ' + seg };
-        action.searchNodes = n;
-      } else if (key === 'region') {
-        action.regionName = (tokens[1] || '').toUpperCase();
-      } else if (key === 'autoscale') {
-        const val = (tokens[1] || '').toLowerCase();
-        if (val === 'off' || val === 'false') {
-          action.autoScaling = { enabled: false };
-        } else if (val.indexOf('-') !== -1) {
-          const bounds = val.toUpperCase().split('-');
-          action.autoScaling = {
-            enabled: true,
-            minInstanceSize: bounds[0],
-            maxInstanceSize: bounds[1]
-          };
-        } else {
-          return { error: 'Invalid autoscale syntax: ' + seg };
-        }
-      } else {
-        return { error: 'Unknown scale parameter: ' + seg };
-      }
-    }
-    return action;
-  }
-
-  if (lower.indexOf('patch ') === 0) {
-    const rest = trimmed.slice(6).trim();
-    const parts = rest.split(';').map(function (s) { return s.trim(); }).filter(Boolean);
-    const fields = {};
-    for (let i = 0; i < parts.length; i++) {
-      const idx = parts[i].indexOf(' ');
-      if (idx === -1) return { error: 'Invalid patch field (expected "path value"): ' + parts[i] };
-      const fieldPath = parts[i].slice(0, idx).trim();
-      const fieldVal = parts[i].slice(idx + 1).trim();
-      fields[fieldPath] = coercePrimitive(fieldVal);
-    }
-    if (Object.keys(fields).length === 0) return { error: 'Empty patch fields' };
-    return { type: 'patch', fields: fields };
-  }
-
-  if (lower.indexOf('preset ') === 0) {
-    const presetName = trimmed.slice(7).trim();
-    const preset = presets && presets[presetName];
-    if (!preset || preset.type !== 'patch' || !preset.payload) {
-      return { error: 'Unknown or invalid patch preset: ' + presetName };
-    }
-    return { type: 'preset', presetName: presetName, payload: preset.payload };
-  }
-
-  return { error: 'Unrecognized action: ' + actionStr };
+const trimmed = (actionStr || '').trim();
+if (!trimmed) return { error: 'Empty action' };
+const lower = trimmed.toLowerCase();
+if (lower === 'pause') return { type: 'pause' };
+if (lower === 'resume') return { type: 'resume' };
+if (lower.indexOf('scale ') === 0) {
+const rest = trimmed.slice(6).trim();
+const parts = rest.split(';').map(function (s) { return s.trim(); }).filter(Boolean);
+const action = { type: 'scale' };
+for (let i = 0; i < parts.length; i++) {
+const seg = parts[i];
+const tokens = seg.split(/\s+/);
+const key = tokens[0].toLowerCase();
+if (i === 0 && TIER_NAME_RE.test(tokens[0])) {
+action.instanceSize = tokens[0].toUpperCase();
+} else if (i === 0 && TIER_DELTA_RE.test(tokens[0])) {
+const d = parseTierDelta(tokens[0]);
+if (d.error) return { error: d.error };
+action.tierDelta = d.delta;
+} else if (key === 'up' || key === 'down') {
+const rawSteps = tokens[1] !== undefined ? tokens[1] : '1';
+if (!/^\d+$/.test(rawSteps)) return { error: 'Invalid tier step count: ' + seg };
+const steps = parseInt(rawSteps, 10);
+if (steps <= 0) return { error: 'Tier step count must be positive: ' + seg };
+action.tierDelta = key === 'up' ? steps : -steps;
+} else if (key === 'tier' || key === 'size') {
+const val = tokens[1] || '';
+if (TIER_DELTA_RE.test(val)) {
+const d = parseTierDelta(val);
+if (d.error) return { error: d.error };
+action.tierDelta = d.delta;
+} else if (TIER_NAME_RE.test(val)) {
+action.instanceSize = val.toUpperCase();
+} else {
+return { error: 'Invalid tier value: ' + seg };
 }
-
-function parseClusterTags(tags, presets) {
-  const tagList = Array.isArray(tags) ? tags : [];
-  const presetMap = presets || {};
-  const result = {
-    enabled: true,
-    timezone: 'UTC',
-    dryRun: null,
-    snoozeUntil: null,
-    bounds: {},
-    rules: [],
-    warnings: [],
-    rawTags: {}
-  };
-
-  let hasAnySchedTag = false;
-  let presetNames = [];
-
-  for (let i = 0; i < tagList.length; i++) {
-    const t = tagList[i];
-    if (!t || !t.key) continue;
-    const key = String(t.key).trim();
-    const val = String(t.value || '').trim();
-    result.rawTags[key] = val;
-
-    if (key === 'sched_enabled') {
-      hasAnySchedTag = true;
-      result.enabled = val.toLowerCase() !== 'false';
-    } else if (key === 'sched_tz') {
-      hasAnySchedTag = true;
-      if (isSupportedTimezone(val)) {
-        result.timezone = normalizeTimezone(val);
-      } else {
-        result.warnings.push('Unsupported sched_tz "' + val + '"; defaulting to UTC');
-      }
-    } else if (key === 'sched_dry_run') {
-      hasAnySchedTag = true;
-      result.dryRun = val.toLowerCase() === 'true';
-    } else if (key === 'sched_preset') {
-      hasAnySchedTag = true;
-      presetNames = val.split(';').map(function (s) { return s.trim(); }).filter(Boolean);
-    } else if (key === 'sched_snooze_until') {
-      hasAnySchedTag = true;
-      const parsedSnooze = parseSchedule('ONCE ' + val);
-      if (parsedSnooze.error) {
-        result.warnings.push('Invalid sched_snooze_until "' + val + '": ' + parsedSnooze.error);
-      } else {
-        result.snoozeUntil = parsedSnooze;
-      }
-    } else if (key === 'sched_min_tier') {
-      hasAnySchedTag = true;
-      if (TIER_NAME_RE.test(val)) result.bounds.minTier = val.toUpperCase();
-      else result.warnings.push('Invalid sched_min_tier "' + val + '"');
-    } else if (key === 'sched_max_tier') {
-      hasAnySchedTag = true;
-      if (TIER_NAME_RE.test(val)) result.bounds.maxTier = val.toUpperCase();
-      else result.warnings.push('Invalid sched_max_tier "' + val + '"');
-    } else if (key === 'sched_analytics_min_tier') {
-      hasAnySchedTag = true;
-      if (TIER_NAME_RE.test(val)) result.bounds.analyticsMinTier = val.toUpperCase();
-      else result.warnings.push('Invalid sched_analytics_min_tier "' + val + '"');
-    } else if (key === 'sched_analytics_max_tier') {
-      hasAnySchedTag = true;
-      if (TIER_NAME_RE.test(val)) result.bounds.analyticsMaxTier = val.toUpperCase();
-      else result.warnings.push('Invalid sched_analytics_max_tier "' + val + '"');
-    }
-  }
-
-  // Expand profile presets first
-  for (let p = 0; p < presetNames.length; p++) {
-    const pName = presetNames[p];
-    const prof = presetMap[pName];
-    if (!prof || prof.type !== 'profile' || !Array.isArray(prof.rules)) {
-      result.warnings.push('Unknown or invalid schedule profile preset: ' + pName);
-      continue;
-    }
-    for (let r = 0; r < prof.rules.length; r++) {
-      const pr = prof.rules[r];
-      const sched = parseSchedule(pr.when);
-      if (sched.error) {
-        result.warnings.push('Preset "' + pName + '" rule "' + pr.name + '": ' + sched.error);
-        continue;
-      }
-      const act = pr.payload
-        ? { type: 'preset', presetName: pName + ':' + pr.name, payload: pr.payload }
-        : parseAction(pr.action, presetMap);
-      if (act.error) {
-        result.warnings.push('Preset "' + pName + '" rule "' + pr.name + '": ' + act.error);
-        continue;
-      }
-      result.rules.push({
-        name: pr.name || (pName + '_' + r),
-        source: 'preset:' + pName,
-        isPreset: true,
-        schedule: sched,
-        action: act
-      });
-    }
-  }
-
-  // Parse inline sched_* rule tags
-  for (let i = 0; i < tagList.length; i++) {
-    const t = tagList[i];
-    if (!t || !t.key) continue;
-    const key = String(t.key).trim();
-    if (key.indexOf('sched_') !== 0 || CONTROL_KEYS[key]) continue;
-
-    hasAnySchedTag = true;
-    const ruleName = key.slice(6);
-    const val = String(t.value || '').trim();
-    const atIdx = val.indexOf('@');
-    if (atIdx === -1) {
-      result.warnings.push('Tag "' + key + '" missing "@" separator: ' + val);
-      continue;
-    }
-    const whenPart = val.slice(0, atIdx).trim();
-    const actionPart = val.slice(atIdx + 1).trim();
-
-    const sched = parseSchedule(whenPart);
-    if (sched.error) {
-      result.warnings.push('Tag "' + key + '": ' + sched.error);
-      continue;
-    }
-    const act = parseAction(actionPart, presetMap);
-    if (act.error) {
-      result.warnings.push('Tag "' + key + '": ' + act.error);
-      continue;
-    }
-    result.rules.push({
-      name: ruleName,
-      tagKey: key,
-      source: 'tag:' + key,
-      isPreset: false,
-      schedule: sched,
-      action: act
-    });
-  }
-
-  result.hasSchedulerTags = hasAnySchedTag;
-  return result;
+} else if (key === 'analytics_tier' || key === 'analytics_size') {
+const val = tokens[1] || '';
+if (val.toLowerCase() === 'up' || val.toLowerCase() === 'down') {
+const rawSteps = tokens[2] !== undefined ? tokens[2] : '1';
+if (!/^\d+$/.test(rawSteps)) return { error: 'Invalid analytics tier step count: ' + seg };
+const steps = parseInt(rawSteps, 10);
+if (steps <= 0) return { error: 'Analytics tier step count must be positive: ' + seg };
+action.analyticsTierDelta = val.toLowerCase() === 'up' ? steps : -steps;
+} else if (TIER_DELTA_RE.test(val)) {
+const d = parseTierDelta(val);
+if (d.error) return { error: d.error };
+action.analyticsTierDelta = d.delta;
+} else if (TIER_NAME_RE.test(val)) {
+action.analyticsInstanceSize = val.toUpperCase();
+} else {
+return { error: 'Invalid analytics tier value: ' + seg };
 }
-
-module.exports = {
-  parseClusterTags,
-  parseSchedule,
-  parseAction
+} else if (key === 'disk') {
+const gb = Number(tokens[1]);
+if (isNaN(gb) || gb <= 0) return { error: 'Invalid disk size: ' + seg };
+action.diskSizeGB = gb;
+} else if (key === 'iops') {
+const iops = Number(tokens[1]);
+if (isNaN(iops) || iops <= 0) return { error: 'Invalid iops: ' + seg };
+action.diskIOPS = iops;
+} else if (key === 'nodes') {
+const n = parseInt(tokens[1], 10);
+if (isNaN(n) || n < 3) return { error: 'Invalid electable nodes: ' + seg };
+action.electableNodes = n;
+} else if (key === 'ro') {
+const n = parseInt(tokens[1], 10);
+if (isNaN(n) || n < 0) return { error: 'Invalid read-only nodes: ' + seg };
+action.readOnlyNodes = n;
+} else if (key === 'analytics') {
+const val = tokens[1] || '';
+if (val.toLowerCase() === 'up' || val.toLowerCase() === 'down') {
+const rawSteps = tokens[2] !== undefined ? tokens[2] : '1';
+if (!/^\d+$/.test(rawSteps)) return { error: 'Invalid analytics tier step count: ' + seg };
+const steps = parseInt(rawSteps, 10);
+if (steps <= 0) return { error: 'Analytics tier step count must be positive: ' + seg };
+action.analyticsTierDelta = val.toLowerCase() === 'up' ? steps : -steps;
+} else if (TIER_DELTA_RE.test(val)) {
+const d = parseTierDelta(val);
+if (d.error) return { error: d.error };
+action.analyticsTierDelta = d.delta;
+} else if (TIER_NAME_RE.test(val)) {
+action.analyticsInstanceSize = val.toUpperCase();
+} else {
+const n = parseInt(val, 10);
+if (isNaN(n) || n < 0) return { error: 'Invalid analytics parameter: ' + seg };
+action.analyticsNodes = n;
+}
+} else if (key === 'search' || key === 'search_tier') {
+const val = tokens[1] || '';
+if (val.toLowerCase() === 'up' || val.toLowerCase() === 'down') {
+const rawSteps = tokens[2] !== undefined ? tokens[2] : '1';
+if (!/^\d+$/.test(rawSteps)) return { error: 'Invalid search tier step count: ' + seg };
+const steps = parseInt(rawSteps, 10);
+if (steps <= 0) return { error: 'Search tier step count must be positive: ' + seg };
+action.searchTierDelta = val.toLowerCase() === 'up' ? steps : -steps;
+} else if (TIER_DELTA_RE.test(val)) {
+const d = parseTierDelta(val);
+if (d.error) return { error: d.error };
+action.searchTierDelta = d.delta;
+} else if (SEARCH_TIER_NAME_RE.test(val)) {
+action.searchInstanceSize = val.toUpperCase();
+} else {
+return { error: 'Invalid search tier value: ' + seg };
+}
+} else if (key === 'search_nodes') {
+const n = parseInt(tokens[1], 10);
+if (isNaN(n) || n < 2) return { error: 'Invalid search nodes (minimum 2): ' + seg };
+action.searchNodes = n;
+} else if (key === 'region') {
+action.regionName = (tokens[1] || '').toUpperCase();
+} else if (key === 'autoscale') {
+const val = (tokens[1] || '').toLowerCase();
+if (val === 'off' || val === 'false') {
+action.autoScaling = { enabled: false };
+} else if (val.indexOf('-') !== -1) {
+const bounds = val.toUpperCase().split('-');
+action.autoScaling = {
+enabled: true,
+minInstanceSize: bounds[0],
+maxInstanceSize: bounds[1]
 };
-
+} else {
+return { error: 'Invalid autoscale syntax: ' + seg };
+}
+} else {
+return { error: 'Unknown scale parameter: ' + seg };
+}
+}
+return action;
+}
+if (lower.indexOf('patch ') === 0) {
+const rest = trimmed.slice(6).trim();
+const parts = rest.split(';').map(function (s) { return s.trim(); }).filter(Boolean);
+const fields = {};
+for (let i = 0; i < parts.length; i++) {
+const idx = parts[i].indexOf(' ');
+if (idx === -1) return { error: 'Invalid patch field (expected "path value"): ' + parts[i] };
+const fieldPath = parts[i].slice(0, idx).trim();
+const fieldVal = parts[i].slice(idx + 1).trim();
+fields[fieldPath] = coercePrimitive(fieldVal);
+}
+if (Object.keys(fields).length === 0) return { error: 'Empty patch fields' };
+return { type: 'patch', fields: fields };
+}
+if (lower.indexOf('preset ') === 0) {
+const presetName = trimmed.slice(7).trim();
+const preset = presets && presets[presetName];
+if (!preset || preset.type !== 'patch' || !preset.payload) {
+return { error: 'Unknown or invalid patch preset: ' + presetName };
+}
+return { type: 'preset', presetName: presetName, payload: preset.payload };
+}
+return { error: 'Unrecognized action: ' + actionStr };
+}
+function parseClusterTags(tags, presets) {
+const tagList = Array.isArray(tags) ? tags : [];
+const presetMap = presets || {};
+const result = {
+enabled: true,
+timezone: 'UTC',
+dryRun: null,
+snoozeUntil: null,
+bounds: {},
+rules: [],
+warnings: [],
+rawTags: {}
+};
+let hasAnySchedTag = false;
+let presetNames = [];
+for (let i = 0; i < tagList.length; i++) {
+const t = tagList[i];
+if (!t || !t.key) continue;
+const key = String(t.key).trim();
+const val = String(t.value || '').trim();
+result.rawTags[key] = val;
+if (key === 'sched_enabled') {
+hasAnySchedTag = true;
+result.enabled = val.toLowerCase() !== 'false';
+} else if (key === 'sched_tz') {
+hasAnySchedTag = true;
+if (isSupportedTimezone(val)) {
+result.timezone = normalizeTimezone(val);
+} else {
+result.warnings.push('Unsupported sched_tz "' + val + '"; defaulting to UTC');
+}
+} else if (key === 'sched_dry_run') {
+hasAnySchedTag = true;
+result.dryRun = val.toLowerCase() === 'true';
+} else if (key === 'sched_preset') {
+hasAnySchedTag = true;
+presetNames = val.split(';').map(function (s) { return s.trim(); }).filter(Boolean);
+} else if (key === 'sched_snooze_until') {
+hasAnySchedTag = true;
+const parsedSnooze = parseSchedule('ONCE ' + val);
+if (parsedSnooze.error) {
+result.warnings.push('Invalid sched_snooze_until "' + val + '": ' + parsedSnooze.error);
+} else {
+result.snoozeUntil = parsedSnooze;
+}
+} else if (key === 'sched_min_tier') {
+hasAnySchedTag = true;
+if (TIER_NAME_RE.test(val)) result.bounds.minTier = val.toUpperCase();
+else result.warnings.push('Invalid sched_min_tier "' + val + '"');
+} else if (key === 'sched_max_tier') {
+hasAnySchedTag = true;
+if (TIER_NAME_RE.test(val)) result.bounds.maxTier = val.toUpperCase();
+else result.warnings.push('Invalid sched_max_tier "' + val + '"');
+} else if (key === 'sched_analytics_min_tier') {
+hasAnySchedTag = true;
+if (TIER_NAME_RE.test(val)) result.bounds.analyticsMinTier = val.toUpperCase();
+else result.warnings.push('Invalid sched_analytics_min_tier "' + val + '"');
+} else if (key === 'sched_analytics_max_tier') {
+hasAnySchedTag = true;
+if (TIER_NAME_RE.test(val)) result.bounds.analyticsMaxTier = val.toUpperCase();
+else result.warnings.push('Invalid sched_analytics_max_tier "' + val + '"');
+}
+}
+for (let p = 0; p < presetNames.length; p++) {
+const pName = presetNames[p];
+const prof = presetMap[pName];
+if (!prof || prof.type !== 'profile' || !Array.isArray(prof.rules)) {
+result.warnings.push('Unknown or invalid schedule profile preset: ' + pName);
+continue;
+}
+for (let r = 0; r < prof.rules.length; r++) {
+const pr = prof.rules[r];
+const sched = parseSchedule(pr.when);
+if (sched.error) {
+result.warnings.push('Preset "' + pName + '" rule "' + pr.name + '": ' + sched.error);
+continue;
+}
+const act = pr.payload
+? { type: 'preset', presetName: pName + ':' + pr.name, payload: pr.payload }
+: parseAction(pr.action, presetMap);
+if (act.error) {
+result.warnings.push('Preset "' + pName + '" rule "' + pr.name + '": ' + act.error);
+continue;
+}
+result.rules.push({
+name: pr.name || (pName + '_' + r),
+source: 'preset:' + pName,
+isPreset: true,
+schedule: sched,
+action: act
+});
+}
+}
+for (let i = 0; i < tagList.length; i++) {
+const t = tagList[i];
+if (!t || !t.key) continue;
+const key = String(t.key).trim();
+if (key.indexOf('sched_') !== 0 || CONTROL_KEYS[key]) continue;
+hasAnySchedTag = true;
+const ruleName = key.slice(6);
+const val = String(t.value || '').trim();
+const atIdx = val.indexOf('@');
+if (atIdx === -1) {
+result.warnings.push('Tag "' + key + '" missing "@" separator: ' + val);
+continue;
+}
+const whenPart = val.slice(0, atIdx).trim();
+const actionPart = val.slice(atIdx + 1).trim();
+const sched = parseSchedule(whenPart);
+if (sched.error) {
+result.warnings.push('Tag "' + key + '": ' + sched.error);
+continue;
+}
+const act = parseAction(actionPart, presetMap);
+if (act.error) {
+result.warnings.push('Tag "' + key + '": ' + act.error);
+continue;
+}
+result.rules.push({
+name: ruleName,
+tagKey: key,
+source: 'tag:' + key,
+isPreset: false,
+schedule: sched,
+action: act
+});
+}
+result.hasSchedulerTags = hasAnySchedTag;
+return result;
+}
+module.exports = {
+parseClusterTags,
+parseSchedule,
+parseAction
+};
 } };
 __modules["scheduleEvaluator"] = { loaded: false, exports: null, fn: function(require, module, exports) {
 'use strict';
-
 const { utcToLocalParts, localToUtcDate } = require('./timezone');
-
 function pad2(n) {
-  return n < 10 ? '0' + n : String(n);
+return n < 10 ? '0' + n : String(n);
 }
-
 function getEvaluationWindow(nowDate, windowMinutes) {
-  const wm = windowMinutes || 15;
-  const ms = wm * 60000;
-  const startMs = Math.floor(nowDate.getTime() / ms) * ms;
-  const windowStart = new Date(startMs);
-  const windowEnd = new Date(startMs + ms);
-  const bucketKey =
-    windowStart.getUTCFullYear() + '-' +
-    pad2(windowStart.getUTCMonth() + 1) + '-' +
-    pad2(windowStart.getUTCDate()) + 'T' +
-    pad2(windowStart.getUTCHours()) + ':' +
-    pad2(windowStart.getUTCMinutes());
-
-  return {
-    windowStart: windowStart,
-    windowEnd: windowEnd,
-    windowMinutes: wm,
-    bucketKey: bucketKey
-  };
-}
-
-function ruleMatchesWindow(rule, windowObj, defaultTz) {
-  const sched = rule.schedule;
-  const tz = sched.timezone || defaultTz || 'UTC';
-  const startMs = windowObj.windowStart.getTime();
-  const endMs = windowObj.windowEnd.getTime();
-
-  if (sched.type === 'ONCE') {
-    const targetUtc = localToUtcDate(
-      {
-        year: sched.year,
-        month: sched.month,
-        day: sched.day,
-        hour: sched.hour,
-        minute: sched.minute
-      },
-      tz
-    );
-    const tMs = targetUtc.getTime();
-    return tMs >= startMs && tMs < endMs ? targetUtc : null;
-  }
-
-  // Check candidate date(s) around windowStart (handles local day boundary crossings)
-  const localStart = utcToLocalParts(windowObj.windowStart, tz);
-  const localEnd = utcToLocalParts(new Date(endMs - 1000), tz);
-  const candidateDays = [
-    { year: localStart.year, month: localStart.month, day: localStart.day, dayOfWeek: localStart.dayOfWeek }
-  ];
-  if (
-    localEnd.year !== localStart.year ||
-    localEnd.month !== localStart.month ||
-    localEnd.day !== localStart.day
-  ) {
-    candidateDays.push({
-      year: localEnd.year,
-      month: localEnd.month,
-      day: localEnd.day,
-      dayOfWeek: localEnd.dayOfWeek
-    });
-  }
-
-  for (let i = 0; i < candidateDays.length; i++) {
-    const cd = candidateDays[i];
-    if (sched.type === 'DOW' && sched.daysOfWeek.indexOf(cd.dayOfWeek) === -1) {
-      continue;
-    }
-    if (sched.type === 'DOM' && sched.daysOfMonth.indexOf(cd.day) === -1) {
-      continue;
-    }
-    const targetUtc = localToUtcDate(
-      {
-        year: cd.year,
-        month: cd.month,
-        day: cd.day,
-        hour: sched.hour,
-        minute: sched.minute
-      },
-      tz
-    );
-    const tMs = targetUtc.getTime();
-    if (tMs >= startMs && tMs < endMs) {
-      return targetUtc;
-    }
-  }
-  return null;
-}
-
-function evaluateRulesForWindow(rules, windowObj, defaultTz) {
-  const matched = [];
-  for (let i = 0; i < rules.length; i++) {
-    const r = rules[i];
-    const fireUtc = ruleMatchesWindow(r, windowObj, defaultTz);
-    if (fireUtc) {
-      matched.push(Object.assign({}, r, { scheduledAtUtc: fireUtc }));
-    }
-  }
-  return matched;
-}
-
-function getActionCategory(action) {
-  if (action.type === 'pause' || action.type === 'resume') return 'lifecycle';
-  if (action.type === 'scale') return 'scale';
-  return 'patch';
-}
-
-function rulePriority(rule) {
-  let score = 0;
-  if (rule.schedule && rule.schedule.type === 'ONCE') score += 100;
-  if (!rule.isPreset) score += 10;
-  return score;
-}
-
-function resolveConflicts(matchedRules) {
-  if (!matchedRules || matchedRules.length <= 1) return matchedRules || [];
-  const byCategory = {};
-  for (let i = 0; i < matchedRules.length; i++) {
-    const r = matchedRules[i];
-    const cat = getActionCategory(r.action);
-    if (!byCategory[cat]) {
-      byCategory[cat] = r;
-    } else if (rulePriority(r) >= rulePriority(byCategory[cat])) {
-      byCategory[cat] = r;
-    }
-  }
-  // Never combine pause/resume with scale/patch in the same tick; lifecycle wins if pause,
-  // or if resume, run resume first (scale/patch deferred to next tick once IDLE).
-  if (byCategory.lifecycle) {
-    return [byCategory.lifecycle];
-  }
-  const out = [];
-  if (byCategory.scale) out.push(byCategory.scale);
-  if (byCategory.patch) out.push(byCategory.patch);
-  return out;
-}
-
-function generateUpcomingEvents(rules, fromDate, days, defaultTz) {
-  const numDays = Math.min(Math.max(days || 7, 1), 90);
-  const startMs = fromDate.getTime();
-  const endMs = startMs + numDays * 86400000;
-  const events = [];
-
-  for (let i = 0; i < rules.length; i++) {
-    const r = rules[i];
-    const sched = r.schedule;
-    const tz = sched.timezone || defaultTz || 'UTC';
-
-    if (sched.type === 'ONCE') {
-      const ts = localToUtcDate(
-        {
-          year: sched.year,
-          month: sched.month,
-          day: sched.day,
-          hour: sched.hour,
-          minute: sched.minute
-        },
-        tz
-      );
-      if (ts.getTime() >= startMs && ts.getTime() < endMs) {
-        events.push({
-          rule: r,
-          timestampUtc: ts,
-          timezone: tz,
-          scheduleType: 'one-time'
-        });
-      }
-      continue;
-    }
-
-    // Iterate day by day across [fromDate - 1 day, fromDate + numDays + 1 day] to cover timezone offsets
-    for (let d = -1; d <= numDays + 1; d++) {
-      const probe = new Date(startMs + d * 86400000);
-      const lp = utcToLocalParts(probe, tz);
-      if (sched.type === 'DOW' && sched.daysOfWeek.indexOf(lp.dayOfWeek) === -1) {
-        continue;
-      }
-      if (sched.type === 'DOM' && sched.daysOfMonth.indexOf(lp.day) === -1) {
-        continue;
-      }
-      const ts = localToUtcDate(
-        {
-          year: lp.year,
-          month: lp.month,
-          day: lp.day,
-          hour: sched.hour,
-          minute: sched.minute
-        },
-        tz
-      );
-      const tMs = ts.getTime();
-      if (tMs >= startMs && tMs < endMs) {
-        events.push({
-          rule: r,
-          timestampUtc: ts,
-          timezone: tz,
-          scheduleType: 'recurring'
-        });
-      }
-    }
-  }
-
-  // Deduplicate identical (rule.name, timestampUtc)
-  const seen = {};
-  const deduped = [];
-  for (let i = 0; i < events.length; i++) {
-    const ev = events[i];
-    const k = ev.rule.name + '@' + ev.timestampUtc.getTime();
-    if (!seen[k]) {
-      seen[k] = true;
-      deduped.push(ev);
-    }
-  }
-
-  deduped.sort(function (a, b) {
-    return a.timestampUtc.getTime() - b.timestampUtc.getTime();
-  });
-  return deduped;
-}
-
-module.exports = {
-  getEvaluationWindow,
-  evaluateRulesForWindow,
-  resolveConflicts,
-  generateUpcomingEvents
+const wm = windowMinutes || 15;
+const ms = wm * 60000;
+const startMs = Math.floor(nowDate.getTime() / ms) * ms;
+const windowStart = new Date(startMs);
+const windowEnd = new Date(startMs + ms);
+const bucketKey =
+windowStart.getUTCFullYear() + '-' +
+pad2(windowStart.getUTCMonth() + 1) + '-' +
+pad2(windowStart.getUTCDate()) + 'T' +
+pad2(windowStart.getUTCHours()) + ':' +
+pad2(windowStart.getUTCMinutes());
+return {
+windowStart: windowStart,
+windowEnd: windowEnd,
+windowMinutes: wm,
+bucketKey: bucketKey
 };
-
+}
+function ruleMatchesWindow(rule, windowObj, defaultTz) {
+const sched = rule.schedule;
+const tz = sched.timezone || defaultTz || 'UTC';
+const startMs = windowObj.windowStart.getTime();
+const endMs = windowObj.windowEnd.getTime();
+if (sched.type === 'ONCE') {
+const targetUtc = localToUtcDate(
+{
+year: sched.year,
+month: sched.month,
+day: sched.day,
+hour: sched.hour,
+minute: sched.minute
+},
+tz
+);
+const tMs = targetUtc.getTime();
+return tMs >= startMs && tMs < endMs ? targetUtc : null;
+}
+const localStart = utcToLocalParts(windowObj.windowStart, tz);
+const localEnd = utcToLocalParts(new Date(endMs - 1000), tz);
+const candidateDays = [
+{ year: localStart.year, month: localStart.month, day: localStart.day, dayOfWeek: localStart.dayOfWeek }
+];
+if (
+localEnd.year !== localStart.year ||
+localEnd.month !== localStart.month ||
+localEnd.day !== localStart.day
+) {
+candidateDays.push({
+year: localEnd.year,
+month: localEnd.month,
+day: localEnd.day,
+dayOfWeek: localEnd.dayOfWeek
+});
+}
+for (let i = 0; i < candidateDays.length; i++) {
+const cd = candidateDays[i];
+if (sched.type === 'DOW' && sched.daysOfWeek.indexOf(cd.dayOfWeek) === -1) {
+continue;
+}
+if (sched.type === 'DOM' && sched.daysOfMonth.indexOf(cd.day) === -1) {
+continue;
+}
+const targetUtc = localToUtcDate(
+{
+year: cd.year,
+month: cd.month,
+day: cd.day,
+hour: sched.hour,
+minute: sched.minute
+},
+tz
+);
+const tMs = targetUtc.getTime();
+if (tMs >= startMs && tMs < endMs) {
+return targetUtc;
+}
+}
+return null;
+}
+function evaluateRulesForWindow(rules, windowObj, defaultTz) {
+const matched = [];
+for (let i = 0; i < rules.length; i++) {
+const r = rules[i];
+const fireUtc = ruleMatchesWindow(r, windowObj, defaultTz);
+if (fireUtc) {
+matched.push(Object.assign({}, r, { scheduledAtUtc: fireUtc }));
+}
+}
+return matched;
+}
+function getActionCategory(action) {
+if (action.type === 'pause' || action.type === 'resume') return 'lifecycle';
+if (action.type === 'scale') return 'scale';
+return 'patch';
+}
+function rulePriority(rule) {
+let score = 0;
+if (rule.schedule && rule.schedule.type === 'ONCE') score += 100;
+if (!rule.isPreset) score += 10;
+return score;
+}
+function resolveConflicts(matchedRules) {
+if (!matchedRules || matchedRules.length <= 1) return matchedRules || [];
+const byCategory = {};
+for (let i = 0; i < matchedRules.length; i++) {
+const r = matchedRules[i];
+const cat = getActionCategory(r.action);
+if (!byCategory[cat]) {
+byCategory[cat] = r;
+} else if (rulePriority(r) >= rulePriority(byCategory[cat])) {
+byCategory[cat] = r;
+}
+}
+if (byCategory.lifecycle) {
+return [byCategory.lifecycle];
+}
+const out = [];
+if (byCategory.scale) out.push(byCategory.scale);
+if (byCategory.patch) out.push(byCategory.patch);
+return out;
+}
+function generateUpcomingEvents(rules, fromDate, days, defaultTz) {
+const numDays = Math.min(Math.max(days || 7, 1), 90);
+const startMs = fromDate.getTime();
+const endMs = startMs + numDays * 86400000;
+const events = [];
+for (let i = 0; i < rules.length; i++) {
+const r = rules[i];
+const sched = r.schedule;
+const tz = sched.timezone || defaultTz || 'UTC';
+if (sched.type === 'ONCE') {
+const ts = localToUtcDate(
+{
+year: sched.year,
+month: sched.month,
+day: sched.day,
+hour: sched.hour,
+minute: sched.minute
+},
+tz
+);
+if (ts.getTime() >= startMs && ts.getTime() < endMs) {
+events.push({
+rule: r,
+timestampUtc: ts,
+timezone: tz,
+scheduleType: 'one-time'
+});
+}
+continue;
+}
+for (let d = -1; d <= numDays + 1; d++) {
+const probe = new Date(startMs + d * 86400000);
+const lp = utcToLocalParts(probe, tz);
+if (sched.type === 'DOW' && sched.daysOfWeek.indexOf(lp.dayOfWeek) === -1) {
+continue;
+}
+if (sched.type === 'DOM' && sched.daysOfMonth.indexOf(lp.day) === -1) {
+continue;
+}
+const ts = localToUtcDate(
+{
+year: lp.year,
+month: lp.month,
+day: lp.day,
+hour: sched.hour,
+minute: sched.minute
+},
+tz
+);
+const tMs = ts.getTime();
+if (tMs >= startMs && tMs < endMs) {
+events.push({
+rule: r,
+timestampUtc: ts,
+timezone: tz,
+scheduleType: 'recurring'
+});
+}
+}
+}
+const seen = {};
+const deduped = [];
+for (let i = 0; i < events.length; i++) {
+const ev = events[i];
+const k = ev.rule.name + '@' + ev.timestampUtc.getTime();
+if (!seen[k]) {
+seen[k] = true;
+deduped.push(ev);
+}
+}
+deduped.sort(function (a, b) {
+return a.timestampUtc.getTime() - b.timestampUtc.getTime();
+});
+return deduped;
+}
+module.exports = {
+getEvaluationWindow,
+evaluateRulesForWindow,
+resolveConflicts,
+generateUpcomingEvents
+};
 } };
 __modules["patchBuilder"] = { loaded: false, exports: null, fn: function(require, module, exports) {
 'use strict';
-
 const { stepInstanceTier, stepSearchTier } = require('./constants');
-
 function cloneDeep(obj) {
-  return JSON.parse(JSON.stringify(obj));
+return JSON.parse(JSON.stringify(obj));
 }
-
 function isDedicatedCluster(cluster) {
-  if (!cluster || !Array.isArray(cluster.replicationSpecs) || cluster.replicationSpecs.length === 0) {
-    return false;
-  }
-  const firstSpec = cluster.replicationSpecs[0];
-  const firstRc = firstSpec && Array.isArray(firstSpec.regionConfigs) && firstSpec.regionConfigs[0];
-  if (!firstRc) return false;
-  if (firstRc.providerName === 'TENANT' || firstRc.providerName === 'FLEX') {
-    return false;
-  }
-  const size = firstRc.electableSpecs && firstRc.electableSpecs.instanceSize;
-  if (size === 'M0' || size === 'M2' || size === 'M5' || size === 'FLEX') {
-    return false;
-  }
-  return true;
+if (!cluster || !Array.isArray(cluster.replicationSpecs) || cluster.replicationSpecs.length === 0) {
+return false;
 }
-
+const firstSpec = cluster.replicationSpecs[0];
+const firstRc = firstSpec && Array.isArray(firstSpec.regionConfigs) && firstSpec.regionConfigs[0];
+if (!firstRc) return false;
+if (firstRc.providerName === 'TENANT' || firstRc.providerName === 'FLEX') {
+return false;
+}
+const size = firstRc.electableSpecs && firstRc.electableSpecs.instanceSize;
+if (size === 'M0' || size === 'M2' || size === 'M5' || size === 'FLEX') {
+return false;
+}
+return true;
+}
 function setDotPath(target, dotPath, value) {
-  const parts = dotPath.split('.');
-  let cur = target;
-  for (let i = 0; i < parts.length - 1; i++) {
-    const k = parts[i];
-    if (!cur[k] || typeof cur[k] !== 'object') {
-      cur[k] = {};
-    }
-    cur = cur[k];
-  }
-  cur[parts[parts.length - 1]] = value;
+const parts = dotPath.split('.');
+let cur = target;
+for (let i = 0; i < parts.length - 1; i++) {
+const k = parts[i];
+if (!cur[k] || typeof cur[k] !== 'object') {
+cur[k] = {};
 }
-
+cur = cur[k];
+}
+cur[parts[parts.length - 1]] = value;
+}
 function getDotPath(obj, dotPath) {
-  const parts = dotPath.split('.');
-  let cur = obj;
-  for (let i = 0; i < parts.length; i++) {
-    if (cur == null || typeof cur !== 'object') return undefined;
-    cur = cur[parts[i]];
-  }
-  return cur;
+const parts = dotPath.split('.');
+let cur = obj;
+for (let i = 0; i < parts.length; i++) {
+if (cur == null || typeof cur !== 'object') return undefined;
+cur = cur[parts[i]];
 }
-
-// Atlas PATCH is partial at the field level, but it rejects GET-shaped specs (effective*, zoneId,
-// diskIOPS/diskSizeGB/ebsVolumeType on tier changes, 0-node specs). Send only what the action changes.
+return cur;
+}
 function minimalElectableSpec(spec, action) {
-  const out = { instanceSize: spec.instanceSize };
-  if (spec.nodeCount !== undefined) out.nodeCount = spec.nodeCount;
-  if (action && action.diskIOPS !== undefined && spec.diskIOPS !== undefined) out.diskIOPS = action.diskIOPS;
-  return out;
+const out = { instanceSize: spec.instanceSize };
+if (spec.nodeCount !== undefined) out.nodeCount = spec.nodeCount;
+if (action && action.diskIOPS !== undefined && spec.diskIOPS !== undefined) out.diskIOPS = action.diskIOPS;
+return out;
 }
-
 function sanitizeReplicationSpecsForPatch(specs, action) {
-  const wantsAnalytics = Boolean(action && action.analyticsNodes !== undefined);
-  const wantsReadOnly = Boolean(action && action.readOnlyNodes !== undefined);
-  return (specs || []).map(function (spec) {
-    const regionConfigs = (spec.regionConfigs || []).map(function (rc) {
-      const out = { providerName: rc.providerName, regionName: rc.regionName };
-      if (rc.priority !== undefined) out.priority = rc.priority;
-      if (rc.electableSpecs) out.electableSpecs = minimalElectableSpec(rc.electableSpecs, action);
-
-      const roNodes = (rc.readOnlySpecs && rc.readOnlySpecs.nodeCount) || 0;
-      if (rc.readOnlySpecs && (roNodes > 0 || wantsReadOnly)) {
-        out.readOnlySpecs = minimalElectableSpec(rc.readOnlySpecs, action);
-      }
-      const anNodes = (rc.analyticsSpecs && rc.analyticsSpecs.nodeCount) || 0;
-      if (rc.analyticsSpecs && (anNodes > 0 || wantsAnalytics)) {
-        out.analyticsSpecs = minimalElectableSpec(rc.analyticsSpecs, action);
-      }
-      // Auto-scaling is only re-sent when the action explicitly changes it.
-      if (action && action.autoScaling && rc.autoScaling) out.autoScaling = cloneDeep(rc.autoScaling);
-      if (action && action.autoScaling && rc.analyticsAutoScaling) out.analyticsAutoScaling = cloneDeep(rc.analyticsAutoScaling);
-      return out;
-    });
-    return { regionConfigs: regionConfigs };
-  });
+const wantsAnalytics = Boolean(action && action.analyticsNodes !== undefined);
+const wantsReadOnly = Boolean(action && action.readOnlyNodes !== undefined);
+return (specs || []).map(function (spec) {
+const regionConfigs = (spec.regionConfigs || []).map(function (rc) {
+const out = { providerName: rc.providerName, regionName: rc.regionName };
+if (rc.priority !== undefined) out.priority = rc.priority;
+if (rc.electableSpecs) out.electableSpecs = minimalElectableSpec(rc.electableSpecs, action);
+const roNodes = (rc.readOnlySpecs && rc.readOnlySpecs.nodeCount) || 0;
+if (rc.readOnlySpecs && (roNodes > 0 || wantsReadOnly)) {
+out.readOnlySpecs = minimalElectableSpec(rc.readOnlySpecs, action);
 }
-
+const anNodes = (rc.analyticsSpecs && rc.analyticsSpecs.nodeCount) || 0;
+if (rc.analyticsSpecs && (anNodes > 0 || wantsAnalytics)) {
+out.analyticsSpecs = minimalElectableSpec(rc.analyticsSpecs, action);
+}
+if (action && action.autoScaling && rc.autoScaling) out.autoScaling = cloneDeep(rc.autoScaling);
+if (action && action.autoScaling && rc.analyticsAutoScaling) out.analyticsAutoScaling = cloneDeep(rc.analyticsAutoScaling);
+return out;
+});
+return { regionConfigs: regionConfigs };
+});
+}
 function buildClusterPatch(cluster, action) {
-  if (action.type === 'pause') {
-    const isNoOp = Boolean(cluster.paused) === true;
-    return {
-      isNoOp: isNoOp,
-      patch: { paused: true },
-      summary: 'Pause cluster',
-      diff: { paused: { before: Boolean(cluster.paused), after: true } }
-    };
-  }
-
-  if (action.type === 'resume') {
-    const isNoOp = Boolean(cluster.paused) === false;
-    return {
-      isNoOp: isNoOp,
-      patch: { paused: false },
-      summary: 'Resume cluster',
-      diff: { paused: { before: Boolean(cluster.paused), after: false } }
-    };
-  }
-
-  if (action.type === 'scale') {
-    const patch = {};
-    const diff = {};
-    let changed = false;
-
-    if (action.diskSizeGB !== undefined && cluster.diskSizeGB !== action.diskSizeGB) {
-      patch.diskSizeGB = action.diskSizeGB;
-      diff.diskSizeGB = { before: cluster.diskSizeGB, after: action.diskSizeGB };
-      changed = true;
-    }
-
-    const specs = cloneDeep(cluster.replicationSpecs || []);
-    let specsChanged = false;
-    let resolvedElectableTarget = action.instanceSize || null;
-    let resolvedAnalyticsTarget = action.analyticsInstanceSize || null;
-
-    for (let s = 0; s < specs.length; s++) {
-      const rcs = specs[s].regionConfigs || [];
-      for (let r = 0; r < rcs.length; r++) {
-        const rc = rcs[r];
-        if (action.regionName && rc.regionName !== action.regionName) {
-          continue;
-        }
-        if (rc.electableSpecs) {
-          const targetSize = action.instanceSize ||
-            (action.tierDelta ? stepInstanceTier(rc.electableSpecs.instanceSize, action.tierDelta) : null);
-          if (targetSize) resolvedElectableTarget = targetSize;
-          if (targetSize && rc.electableSpecs.instanceSize !== targetSize) {
-            diff['instanceSize.' + rc.regionName] = {
-              before: rc.electableSpecs.instanceSize,
-              after: targetSize
-            };
-            rc.electableSpecs.instanceSize = targetSize;
-            specsChanged = true;
-          }
-          if (action.electableNodes !== undefined && rc.electableSpecs.nodeCount !== action.electableNodes) {
-            diff['electableNodes.' + rc.regionName] = {
-              before: rc.electableSpecs.nodeCount,
-              after: action.electableNodes
-            };
-            rc.electableSpecs.nodeCount = action.electableNodes;
-            specsChanged = true;
-          }
-          if (action.diskIOPS !== undefined && rc.electableSpecs.diskIOPS !== action.diskIOPS) {
-            diff['diskIOPS.' + rc.regionName] = {
-              before: rc.electableSpecs.diskIOPS,
-              after: action.diskIOPS
-            };
-            rc.electableSpecs.diskIOPS = action.diskIOPS;
-            specsChanged = true;
-          }
-        }
-        if (action.readOnlyNodes !== undefined) {
-          const curRo = (rc.readOnlySpecs && rc.readOnlySpecs.nodeCount) || 0;
-          if (curRo !== action.readOnlyNodes) {
-            rc.readOnlySpecs = Object.assign({}, rc.readOnlySpecs || { instanceSize: (rc.electableSpecs && rc.electableSpecs.instanceSize) || action.instanceSize }, {
-              nodeCount: action.readOnlyNodes
-            });
-            diff['readOnlyNodes.' + rc.regionName] = { before: curRo, after: action.readOnlyNodes };
-            specsChanged = true;
-          }
-        }
-        if (action.analyticsNodes !== undefined) {
-          const curAn = (rc.analyticsSpecs && rc.analyticsSpecs.nodeCount) || 0;
-          if (curAn !== action.analyticsNodes) {
-            rc.analyticsSpecs = Object.assign({}, rc.analyticsSpecs || { instanceSize: action.analyticsInstanceSize || (rc.electableSpecs && rc.electableSpecs.instanceSize) || action.instanceSize }, {
-              nodeCount: action.analyticsNodes
-            });
-            diff['analyticsNodes.' + rc.regionName] = { before: curAn, after: action.analyticsNodes };
-            specsChanged = true;
-          }
-        }
-        if ((action.analyticsInstanceSize || action.analyticsTierDelta) && rc.analyticsSpecs && (rc.analyticsSpecs.nodeCount || 0) > 0) {
-          const targetAnSize = action.analyticsInstanceSize ||
-            (action.analyticsTierDelta ? stepInstanceTier(rc.analyticsSpecs.instanceSize, action.analyticsTierDelta) : null);
-          if (targetAnSize) resolvedAnalyticsTarget = targetAnSize;
-          if (targetAnSize && rc.analyticsSpecs.instanceSize !== targetAnSize) {
-            diff['analyticsInstanceSize.' + rc.regionName] = {
-              before: rc.analyticsSpecs.instanceSize,
-              after: targetAnSize
-            };
-            rc.analyticsSpecs.instanceSize = targetAnSize;
-            specsChanged = true;
-          }
-        }
-        if (action.autoScaling) {
-          rc.autoScaling = rc.autoScaling || {};
-          rc.autoScaling.compute = rc.autoScaling.compute || {};
-          const curEnabled = Boolean(rc.autoScaling.compute.enabled);
-          if (action.autoScaling.enabled === false) {
-            if (curEnabled !== false) {
-              rc.autoScaling.compute.enabled = false;
-              diff['autoScaling.' + rc.regionName] = { before: curEnabled, after: false };
-              specsChanged = true;
-            }
-          } else {
-            const same =
-              curEnabled === true &&
-              rc.autoScaling.compute.minInstanceSize === action.autoScaling.minInstanceSize &&
-              rc.autoScaling.compute.maxInstanceSize === action.autoScaling.maxInstanceSize;
-            if (!same) {
-              rc.autoScaling.compute.enabled = true;
-              rc.autoScaling.compute.scaleDownEnabled = true;
-              rc.autoScaling.compute.minInstanceSize = action.autoScaling.minInstanceSize;
-              rc.autoScaling.compute.maxInstanceSize = action.autoScaling.maxInstanceSize;
-              diff['autoScaling.' + rc.regionName] = {
-                before: curEnabled,
-                after: action.autoScaling.minInstanceSize + '-' + action.autoScaling.maxInstanceSize
-              };
-              specsChanged = true;
-            }
-          }
-        }
-      }
-    }
-
-    if (specsChanged) {
-      patch.replicationSpecs = sanitizeReplicationSpecsForPatch(specs, action);
-      changed = true;
-    }
-
-    const summaryParts = [];
-    if (resolvedElectableTarget) summaryParts.push('cluster to ' + resolvedElectableTarget);
-    if (resolvedAnalyticsTarget) summaryParts.push('analytics tier to ' + resolvedAnalyticsTarget);
-    const summary = summaryParts.length > 0 ? 'Scale ' + summaryParts.join(', ') : 'Scale cluster';
-
-    return {
-      isNoOp: !changed,
-      patch: patch,
-      summary: summary,
-      diff: diff
-    };
-  }
-
-  if (action.type === 'patch') {
-    const patch = {};
-    const diff = {};
-    let changed = false;
-    const keys = Object.keys(action.fields || {});
-    for (let i = 0; i < keys.length; i++) {
-      const k = keys[i];
-      const desired = action.fields[k];
-      const current = getDotPath(cluster, k);
-      if (current !== desired) {
-        setDotPath(patch, k, desired);
-        diff[k] = { before: current, after: desired };
-        changed = true;
-      }
-    }
-    return {
-      isNoOp: !changed,
-      patch: patch,
-      summary: 'Patch cluster parameters (' + keys.join(', ') + ')',
-      diff: diff
-    };
-  }
-
-  if (action.type === 'preset') {
-    const payload = cloneDeep(action.payload || {});
-    return {
-      isNoOp: Object.keys(payload).length === 0,
-      patch: payload,
-      summary: 'Apply preset "' + action.presetName + '"',
-      diff: payload
-    };
-  }
-
-  return { isNoOp: true, patch: {}, summary: 'No-op', diff: {} };
-}
-
-function buildSearchDeploymentPatch(deployment, action) {
-  const existingSpecs = (deployment && Array.isArray(deployment.specs)) ? deployment.specs : [];
-  if (existingSpecs.length === 0) {
-    return { isNoOp: true, patch: {}, summary: 'No search deployment found', diff: {} };
-  }
-  const nextSpecs = cloneDeep(existingSpecs).map(function (s) {
-    return { instanceSize: s.instanceSize, nodeCount: s.nodeCount };
-  });
-  const diff = {};
-  let changed = false;
-  let resolvedTarget = action.searchInstanceSize || null;
-
-  for (let i = 0; i < nextSpecs.length; i++) {
-    const sp = nextSpecs[i];
-    const targetSize = action.searchInstanceSize ||
-      (action.searchTierDelta ? stepSearchTier(sp.instanceSize, action.searchTierDelta) : null);
-    if (targetSize) resolvedTarget = targetSize;
-    if (targetSize && sp.instanceSize !== targetSize) {
-      diff['search.instanceSize[' + i + ']'] = { before: sp.instanceSize, after: targetSize };
-      sp.instanceSize = targetSize;
-      changed = true;
-    }
-    if (action.searchNodes !== undefined && sp.nodeCount !== action.searchNodes) {
-      diff['search.nodeCount[' + i + ']'] = { before: sp.nodeCount, after: action.searchNodes };
-      sp.nodeCount = action.searchNodes;
-      changed = true;
-    }
-  }
-
-  const parts = [];
-  if (resolvedTarget) parts.push('search tier to ' + resolvedTarget);
-  if (action.searchNodes !== undefined) parts.push('search nodes to ' + action.searchNodes);
-  return {
-    isNoOp: !changed,
-    patch: changed ? { specs: nextSpecs } : {},
-    summary: parts.length > 0 ? 'Scale ' + parts.join(', ') : 'Scale search nodes',
-    diff: diff
-  };
-}
-
-module.exports = {
-  buildClusterPatch,
-  buildSearchDeploymentPatch,
-  isDedicatedCluster,
-  setDotPath,
-  getDotPath
+if (action.type === 'pause') {
+const isNoOp = Boolean(cluster.paused) === true;
+return {
+isNoOp: isNoOp,
+patch: { paused: true },
+summary: 'Pause cluster',
+diff: { paused: { before: Boolean(cluster.paused), after: true } }
 };
-
+}
+if (action.type === 'resume') {
+const isNoOp = Boolean(cluster.paused) === false;
+return {
+isNoOp: isNoOp,
+patch: { paused: false },
+summary: 'Resume cluster',
+diff: { paused: { before: Boolean(cluster.paused), after: false } }
+};
+}
+if (action.type === 'scale') {
+const patch = {};
+const diff = {};
+let changed = false;
+if (action.diskSizeGB !== undefined && cluster.diskSizeGB !== action.diskSizeGB) {
+patch.diskSizeGB = action.diskSizeGB;
+diff.diskSizeGB = { before: cluster.diskSizeGB, after: action.diskSizeGB };
+changed = true;
+}
+const specs = cloneDeep(cluster.replicationSpecs || []);
+let specsChanged = false;
+let resolvedElectableTarget = action.instanceSize || null;
+let resolvedAnalyticsTarget = action.analyticsInstanceSize || null;
+for (let s = 0; s < specs.length; s++) {
+const rcs = specs[s].regionConfigs || [];
+for (let r = 0; r < rcs.length; r++) {
+const rc = rcs[r];
+if (action.regionName && rc.regionName !== action.regionName) {
+continue;
+}
+if (rc.electableSpecs) {
+const targetSize = action.instanceSize ||
+(action.tierDelta ? stepInstanceTier(rc.electableSpecs.instanceSize, action.tierDelta) : null);
+if (targetSize) resolvedElectableTarget = targetSize;
+if (targetSize && rc.electableSpecs.instanceSize !== targetSize) {
+diff['instanceSize.' + rc.regionName] = {
+before: rc.electableSpecs.instanceSize,
+after: targetSize
+};
+rc.electableSpecs.instanceSize = targetSize;
+specsChanged = true;
+}
+if (action.electableNodes !== undefined && rc.electableSpecs.nodeCount !== action.electableNodes) {
+diff['electableNodes.' + rc.regionName] = {
+before: rc.electableSpecs.nodeCount,
+after: action.electableNodes
+};
+rc.electableSpecs.nodeCount = action.electableNodes;
+specsChanged = true;
+}
+if (action.diskIOPS !== undefined && rc.electableSpecs.diskIOPS !== action.diskIOPS) {
+diff['diskIOPS.' + rc.regionName] = {
+before: rc.electableSpecs.diskIOPS,
+after: action.diskIOPS
+};
+rc.electableSpecs.diskIOPS = action.diskIOPS;
+specsChanged = true;
+}
+}
+if (action.readOnlyNodes !== undefined) {
+const curRo = (rc.readOnlySpecs && rc.readOnlySpecs.nodeCount) || 0;
+if (curRo !== action.readOnlyNodes) {
+rc.readOnlySpecs = Object.assign({}, rc.readOnlySpecs || { instanceSize: (rc.electableSpecs && rc.electableSpecs.instanceSize) || action.instanceSize }, {
+nodeCount: action.readOnlyNodes
+});
+diff['readOnlyNodes.' + rc.regionName] = { before: curRo, after: action.readOnlyNodes };
+specsChanged = true;
+}
+}
+if (action.analyticsNodes !== undefined) {
+const curAn = (rc.analyticsSpecs && rc.analyticsSpecs.nodeCount) || 0;
+if (curAn !== action.analyticsNodes) {
+rc.analyticsSpecs = Object.assign({}, rc.analyticsSpecs || { instanceSize: action.analyticsInstanceSize || (rc.electableSpecs && rc.electableSpecs.instanceSize) || action.instanceSize }, {
+nodeCount: action.analyticsNodes
+});
+diff['analyticsNodes.' + rc.regionName] = { before: curAn, after: action.analyticsNodes };
+specsChanged = true;
+}
+}
+if ((action.analyticsInstanceSize || action.analyticsTierDelta) && rc.analyticsSpecs && (rc.analyticsSpecs.nodeCount || 0) > 0) {
+const targetAnSize = action.analyticsInstanceSize ||
+(action.analyticsTierDelta ? stepInstanceTier(rc.analyticsSpecs.instanceSize, action.analyticsTierDelta) : null);
+if (targetAnSize) resolvedAnalyticsTarget = targetAnSize;
+if (targetAnSize && rc.analyticsSpecs.instanceSize !== targetAnSize) {
+diff['analyticsInstanceSize.' + rc.regionName] = {
+before: rc.analyticsSpecs.instanceSize,
+after: targetAnSize
+};
+rc.analyticsSpecs.instanceSize = targetAnSize;
+specsChanged = true;
+}
+}
+if (action.autoScaling) {
+rc.autoScaling = rc.autoScaling || {};
+rc.autoScaling.compute = rc.autoScaling.compute || {};
+const curEnabled = Boolean(rc.autoScaling.compute.enabled);
+if (action.autoScaling.enabled === false) {
+if (curEnabled !== false) {
+rc.autoScaling.compute.enabled = false;
+diff['autoScaling.' + rc.regionName] = { before: curEnabled, after: false };
+specsChanged = true;
+}
+} else {
+const same =
+curEnabled === true &&
+rc.autoScaling.compute.minInstanceSize === action.autoScaling.minInstanceSize &&
+rc.autoScaling.compute.maxInstanceSize === action.autoScaling.maxInstanceSize;
+if (!same) {
+rc.autoScaling.compute.enabled = true;
+rc.autoScaling.compute.scaleDownEnabled = true;
+rc.autoScaling.compute.minInstanceSize = action.autoScaling.minInstanceSize;
+rc.autoScaling.compute.maxInstanceSize = action.autoScaling.maxInstanceSize;
+diff['autoScaling.' + rc.regionName] = {
+before: curEnabled,
+after: action.autoScaling.minInstanceSize + '-' + action.autoScaling.maxInstanceSize
+};
+specsChanged = true;
+}
+}
+}
+}
+}
+if (specsChanged) {
+patch.replicationSpecs = sanitizeReplicationSpecsForPatch(specs, action);
+changed = true;
+}
+const summaryParts = [];
+if (resolvedElectableTarget) summaryParts.push('cluster to ' + resolvedElectableTarget);
+if (resolvedAnalyticsTarget) summaryParts.push('analytics tier to ' + resolvedAnalyticsTarget);
+const summary = summaryParts.length > 0 ? 'Scale ' + summaryParts.join(', ') : 'Scale cluster';
+return {
+isNoOp: !changed,
+patch: patch,
+summary: summary,
+diff: diff
+};
+}
+if (action.type === 'patch') {
+const patch = {};
+const diff = {};
+let changed = false;
+const keys = Object.keys(action.fields || {});
+for (let i = 0; i < keys.length; i++) {
+const k = keys[i];
+const desired = action.fields[k];
+const current = getDotPath(cluster, k);
+if (current !== desired) {
+setDotPath(patch, k, desired);
+diff[k] = { before: current, after: desired };
+changed = true;
+}
+}
+return {
+isNoOp: !changed,
+patch: patch,
+summary: 'Patch cluster parameters (' + keys.join(', ') + ')',
+diff: diff
+};
+}
+if (action.type === 'preset') {
+const payload = cloneDeep(action.payload || {});
+return {
+isNoOp: Object.keys(payload).length === 0,
+patch: payload,
+summary: 'Apply preset "' + action.presetName + '"',
+diff: payload
+};
+}
+return { isNoOp: true, patch: {}, summary: 'No-op', diff: {} };
+}
+function buildSearchDeploymentPatch(deployment, action) {
+const existingSpecs = (deployment && Array.isArray(deployment.specs)) ? deployment.specs : [];
+if (existingSpecs.length === 0) {
+return { isNoOp: true, patch: {}, summary: 'No search deployment found', diff: {} };
+}
+const nextSpecs = cloneDeep(existingSpecs).map(function (s) {
+return { instanceSize: s.instanceSize, nodeCount: s.nodeCount };
+});
+const diff = {};
+let changed = false;
+let resolvedTarget = action.searchInstanceSize || null;
+for (let i = 0; i < nextSpecs.length; i++) {
+const sp = nextSpecs[i];
+const targetSize = action.searchInstanceSize ||
+(action.searchTierDelta ? stepSearchTier(sp.instanceSize, action.searchTierDelta) : null);
+if (targetSize) resolvedTarget = targetSize;
+if (targetSize && sp.instanceSize !== targetSize) {
+diff['search.instanceSize[' + i + ']'] = { before: sp.instanceSize, after: targetSize };
+sp.instanceSize = targetSize;
+changed = true;
+}
+if (action.searchNodes !== undefined && sp.nodeCount !== action.searchNodes) {
+diff['search.nodeCount[' + i + ']'] = { before: sp.nodeCount, after: action.searchNodes };
+sp.nodeCount = action.searchNodes;
+changed = true;
+}
+}
+const parts = [];
+if (resolvedTarget) parts.push('search tier to ' + resolvedTarget);
+if (action.searchNodes !== undefined) parts.push('search nodes to ' + action.searchNodes);
+return {
+isNoOp: !changed,
+patch: changed ? { specs: nextSpecs } : {},
+summary: parts.length > 0 ? 'Scale ' + parts.join(', ') : 'Scale search nodes',
+diff: diff
+};
+}
+module.exports = {
+buildClusterPatch,
+buildSearchDeploymentPatch,
+isDedicatedCluster,
+setDotPath,
+getDotPath
+};
 } };
 __modules["securityPolicy"] = { loaded: false, exports: null, fn: function(require, module, exports) {
 'use strict';
-
 const { INSTANCE_TIER_ORDER, stepInstanceTier } = require('./constants');
-
 const SENSITIVE_KEY_RE = /(secret|password|token|authorization|private|apikey|api_key|webhook)/i;
-
 function tierRank(tier) {
-  if (!tier) return -1;
-  const base = String(tier).toUpperCase().replace(/_NVME$/, '');
-  return INSTANCE_TIER_ORDER.indexOf(base);
+if (!tier) return -1;
+const base = String(tier).toUpperCase().replace(/_NVME$/, '');
+return INSTANCE_TIER_ORDER.indexOf(base);
 }
-
 function isProtectedCluster(cluster, config) {
-  const protectedTags = (config && config.protectedTags) || [];
-  const tags = (cluster && cluster.tags) || [];
-  for (let i = 0; i < protectedTags.length; i++) {
-    const pt = protectedTags[i];
-    for (let j = 0; j < tags.length; j++) {
-      if (
-        tags[j] &&
-        String(tags[j].key).toLowerCase() === String(pt.key).toLowerCase() &&
-        String(tags[j].value).toLowerCase() === String(pt.value).toLowerCase()
-      ) {
-        return true;
-      }
-    }
-  }
-  return false;
+const protectedTags = (config && config.protectedTags) || [];
+const tags = (cluster && cluster.tags) || [];
+for (let i = 0; i < protectedTags.length; i++) {
+const pt = protectedTags[i];
+for (let j = 0; j < tags.length; j++) {
+if (
+tags[j] &&
+String(tags[j].key).toLowerCase() === String(pt.key).toLowerCase() &&
+String(tags[j].value).toLowerCase() === String(pt.value).toLowerCase()
+) {
+return true;
 }
-
+}
+}
+return false;
+}
 function resolveEffectiveBounds(cluster, rc, cfg, bounds, isAnalytics) {
-  const b = bounds || {};
-  let minTier = isAnalytics ? (b.analyticsMinTier || null) : (b.minTier || null);
-  let maxTier = isAnalytics ? (b.analyticsMaxTier || null) : (b.maxTier || null);
-
-  // Fallback to cluster's existing auto-scaling compute bounds when explicit tag bounds are not set
-  if (rc) {
-    const autoCfg = isAnalytics ? rc.analyticsAutoScaling : rc.autoScaling;
-    if (autoCfg && autoCfg.compute && autoCfg.compute.enabled) {
-      if (!minTier && autoCfg.compute.minInstanceSize) minTier = autoCfg.compute.minInstanceSize;
-      if (!maxTier && autoCfg.compute.maxInstanceSize) maxTier = autoCfg.compute.maxInstanceSize;
-    }
-  }
-
-  // Always respect org-wide config.maxInstanceSize as the hard ceiling
-  if (cfg && cfg.maxInstanceSize) {
-    if (!maxTier || (tierRank(cfg.maxInstanceSize) !== -1 && tierRank(maxTier) > tierRank(cfg.maxInstanceSize))) {
-      maxTier = cfg.maxInstanceSize;
-    }
-  }
-  return { minTier: minTier, maxTier: maxTier };
+const b = bounds || {};
+let minTier = isAnalytics ? (b.analyticsMinTier || null) : (b.minTier || null);
+let maxTier = isAnalytics ? (b.analyticsMaxTier || null) : (b.maxTier || null);
+if (rc) {
+const autoCfg = isAnalytics ? rc.analyticsAutoScaling : rc.autoScaling;
+if (autoCfg && autoCfg.compute && autoCfg.compute.enabled) {
+if (!minTier && autoCfg.compute.minInstanceSize) minTier = autoCfg.compute.minInstanceSize;
+if (!maxTier && autoCfg.compute.maxInstanceSize) maxTier = autoCfg.compute.maxInstanceSize;
 }
-
+}
+if (cfg && cfg.maxInstanceSize) {
+if (!maxTier || (tierRank(cfg.maxInstanceSize) !== -1 && tierRank(maxTier) > tierRank(cfg.maxInstanceSize))) {
+maxTier = cfg.maxInstanceSize;
+}
+}
+return { minTier: minTier, maxTier: maxTier };
+}
 function checkTierAgainstBounds(tier, bounds, label) {
-  const rank = tierRank(tier);
-  if (rank === -1) return null;
-  if (bounds.maxTier) {
-    const maxR = tierRank(bounds.maxTier);
-    if (maxR !== -1 && rank > maxR) {
-      return label + ' "' + tier + '" exceeds max bound "' + bounds.maxTier + '"';
-    }
-  }
-  if (bounds.minTier) {
-    const minR = tierRank(bounds.minTier);
-    if (minR !== -1 && rank < minR) {
-      return label + ' "' + tier + '" is below min bound "' + bounds.minTier + '"';
-    }
-  }
-  return null;
+const rank = tierRank(tier);
+if (rank === -1) return null;
+if (bounds.maxTier) {
+const maxR = tierRank(bounds.maxTier);
+if (maxR !== -1 && rank > maxR) {
+return label + ' "' + tier + '" exceeds max bound "' + bounds.maxTier + '"';
 }
-
+}
+if (bounds.minTier) {
+const minR = tierRank(bounds.minTier);
+if (minR !== -1 && rank < minR) {
+return label + ' "' + tier + '" is below min bound "' + bounds.minTier + '"';
+}
+}
+return null;
+}
 function validateActionAgainstPolicy(action, config, cluster, clusterBounds) {
-  const cfg = config || {};
-
-  // Protected cluster check
-  if (cluster && isProtectedCluster(cluster, cfg)) {
-    const mode = cfg.protectedTagMode || 'block_pause';
-    if (mode === 'block_all') {
-      return { allowed: false, reason: 'Cluster matches protectedTags (protectedTagMode=block_all)' };
-    }
-    if (mode === 'block_pause' && action.type === 'pause') {
-      return { allowed: false, reason: 'Pause blocked on protected cluster (protectedTagMode=block_pause)' };
-    }
-  }
-
-  // Spend caps & min/max bounds on scale
-  if (action.type === 'scale') {
-    const specs = (cluster && cluster.replicationSpecs) || [];
-    const hasRegions = specs.length > 0;
-
-    if (!hasRegions) {
-      const baseBounds = resolveEffectiveBounds(cluster, null, cfg, clusterBounds, false);
-      const anBounds = resolveEffectiveBounds(cluster, null, cfg, clusterBounds, true);
-      if (action.instanceSize) {
-        const err = checkTierAgainstBounds(action.instanceSize, baseBounds, 'Requested instanceSize');
-        if (err) return { allowed: false, reason: err };
-      }
-      if (action.analyticsInstanceSize) {
-        const err = checkTierAgainstBounds(action.analyticsInstanceSize, anBounds, 'Requested analyticsInstanceSize');
-        if (err) return { allowed: false, reason: err };
-      }
-    } else {
-      for (let s = 0; s < specs.length; s++) {
-        const rcs = specs[s].regionConfigs || [];
-        for (let r = 0; r < rcs.length; r++) {
-          const rc = rcs[r];
-          if (action.regionName && rc.regionName !== action.regionName) continue;
-          const baseBounds = resolveEffectiveBounds(cluster, rc, cfg, clusterBounds, false);
-          const anBounds = resolveEffectiveBounds(cluster, rc, cfg, clusterBounds, true);
-
-          const targetBase = action.instanceSize ||
-            (action.tierDelta && rc.electableSpecs && rc.electableSpecs.instanceSize
-              ? stepInstanceTier(rc.electableSpecs.instanceSize, action.tierDelta)
-              : null);
-          if (targetBase) {
-            const err = checkTierAgainstBounds(targetBase, baseBounds, 'Target instanceSize');
-            if (err) return { allowed: false, reason: err };
-          }
-
-          const hasAnalytics = rc.analyticsSpecs && (rc.analyticsSpecs.nodeCount || 0) > 0;
-          const targetAn = action.analyticsInstanceSize ||
-            (action.analyticsTierDelta && hasAnalytics && rc.analyticsSpecs.instanceSize
-              ? stepInstanceTier(rc.analyticsSpecs.instanceSize, action.analyticsTierDelta)
-              : null);
-          if (targetAn) {
-            const err = checkTierAgainstBounds(targetAn, anBounds, 'Target analyticsInstanceSize');
-            if (err) return { allowed: false, reason: err };
-          }
-        }
-      }
-    }
-    const maxRank = cfg.maxInstanceSize ? tierRank(cfg.maxInstanceSize) : -1;
-    if (action.autoScaling && action.autoScaling.maxInstanceSize && cfg.maxInstanceSize) {
-      const autoMax = tierRank(action.autoScaling.maxInstanceSize);
-      if (autoMax !== -1 && maxRank !== -1 && autoMax > maxRank) {
-        return {
-          allowed: false,
-          reason: 'Requested autoscale max "' + action.autoScaling.maxInstanceSize + '" exceeds maxInstanceSize "' + cfg.maxInstanceSize + '"'
-        };
-      }
-    }
-    if (action.diskSizeGB !== undefined && cfg.maxDiskSizeGB && action.diskSizeGB > cfg.maxDiskSizeGB) {
-      return {
-        allowed: false,
-        reason: 'Requested diskSizeGB ' + action.diskSizeGB + ' exceeds maxDiskSizeGB ' + cfg.maxDiskSizeGB
-      };
-    }
-  }
-
-  // Patch field security policy
-  if (action.type === 'patch') {
-    const blocked = cfg.blockedPatchPaths || [];
-    const fields = action.fields || {};
-    const keys = Object.keys(fields);
-    for (let i = 0; i < keys.length; i++) {
-      const k = keys[i];
-      for (let b = 0; b < blocked.length; b++) {
-        if (k === blocked[b] || k.indexOf(blocked[b] + '.') === 0) {
-          return { allowed: false, reason: 'Patch path "' + k + '" is blocked by security policy' };
-        }
-      }
-      if (cfg.blockDisablingBackups !== false) {
-        if ((k === 'backupEnabled' || k === 'pitEnabled') && fields[k] === false) {
-          return { allowed: false, reason: 'Disabling "' + k + '" via tags is blocked by security policy' };
-        }
-      }
-    }
-  }
-
-  return { allowed: true };
+const cfg = config || {};
+if (cluster && isProtectedCluster(cluster, cfg)) {
+const mode = cfg.protectedTagMode || 'block_pause';
+if (mode === 'block_all') {
+return { allowed: false, reason: 'Cluster matches protectedTags (protectedTagMode=block_all)' };
 }
-
-function redactSecrets(input) {
-  if (input == null) return input;
-  if (typeof input !== 'object') return input;
-  if (Array.isArray(input)) {
-    return input.map(redactSecrets);
-  }
-  const out = {};
-  const keys = Object.keys(input);
-  for (let i = 0; i < keys.length; i++) {
-    const k = keys[i];
-    if (SENSITIVE_KEY_RE.test(k)) {
-      out[k] = '[REDACTED]';
-    } else {
-      out[k] = redactSecrets(input[k]);
-    }
-  }
-  return out;
+if (mode === 'block_pause' && action.type === 'pause') {
+return { allowed: false, reason: 'Pause blocked on protected cluster (protectedTagMode=block_pause)' };
 }
-
-module.exports = {
-  isProtectedCluster,
-  validateActionAgainstPolicy,
-  redactSecrets
+}
+if (action.type === 'scale') {
+const specs = (cluster && cluster.replicationSpecs) || [];
+const hasRegions = specs.length > 0;
+if (!hasRegions) {
+const baseBounds = resolveEffectiveBounds(cluster, null, cfg, clusterBounds, false);
+const anBounds = resolveEffectiveBounds(cluster, null, cfg, clusterBounds, true);
+if (action.instanceSize) {
+const err = checkTierAgainstBounds(action.instanceSize, baseBounds, 'Requested instanceSize');
+if (err) return { allowed: false, reason: err };
+}
+if (action.analyticsInstanceSize) {
+const err = checkTierAgainstBounds(action.analyticsInstanceSize, anBounds, 'Requested analyticsInstanceSize');
+if (err) return { allowed: false, reason: err };
+}
+} else {
+for (let s = 0; s < specs.length; s++) {
+const rcs = specs[s].regionConfigs || [];
+for (let r = 0; r < rcs.length; r++) {
+const rc = rcs[r];
+if (action.regionName && rc.regionName !== action.regionName) continue;
+const baseBounds = resolveEffectiveBounds(cluster, rc, cfg, clusterBounds, false);
+const anBounds = resolveEffectiveBounds(cluster, rc, cfg, clusterBounds, true);
+const targetBase = action.instanceSize ||
+(action.tierDelta && rc.electableSpecs && rc.electableSpecs.instanceSize
+? stepInstanceTier(rc.electableSpecs.instanceSize, action.tierDelta)
+: null);
+if (targetBase) {
+const err = checkTierAgainstBounds(targetBase, baseBounds, 'Target instanceSize');
+if (err) return { allowed: false, reason: err };
+}
+const hasAnalytics = rc.analyticsSpecs && (rc.analyticsSpecs.nodeCount || 0) > 0;
+const targetAn = action.analyticsInstanceSize ||
+(action.analyticsTierDelta && hasAnalytics && rc.analyticsSpecs.instanceSize
+? stepInstanceTier(rc.analyticsSpecs.instanceSize, action.analyticsTierDelta)
+: null);
+if (targetAn) {
+const err = checkTierAgainstBounds(targetAn, anBounds, 'Target analyticsInstanceSize');
+if (err) return { allowed: false, reason: err };
+}
+}
+}
+}
+const maxRank = cfg.maxInstanceSize ? tierRank(cfg.maxInstanceSize) : -1;
+if (action.autoScaling && action.autoScaling.maxInstanceSize && cfg.maxInstanceSize) {
+const autoMax = tierRank(action.autoScaling.maxInstanceSize);
+if (autoMax !== -1 && maxRank !== -1 && autoMax > maxRank) {
+return {
+allowed: false,
+reason: 'Requested autoscale max "' + action.autoScaling.maxInstanceSize + '" exceeds maxInstanceSize "' + cfg.maxInstanceSize + '"'
 };
-
+}
+}
+if (action.diskSizeGB !== undefined && cfg.maxDiskSizeGB && action.diskSizeGB > cfg.maxDiskSizeGB) {
+return {
+allowed: false,
+reason: 'Requested diskSizeGB ' + action.diskSizeGB + ' exceeds maxDiskSizeGB ' + cfg.maxDiskSizeGB
+};
+}
+}
+if (action.type === 'patch') {
+const blocked = cfg.blockedPatchPaths || [];
+const fields = action.fields || {};
+const keys = Object.keys(fields);
+for (let i = 0; i < keys.length; i++) {
+const k = keys[i];
+for (let b = 0; b < blocked.length; b++) {
+if (k === blocked[b] || k.indexOf(blocked[b] + '.') === 0) {
+return { allowed: false, reason: 'Patch path "' + k + '" is blocked by security policy' };
+}
+}
+if (cfg.blockDisablingBackups !== false) {
+if ((k === 'backupEnabled' || k === 'pitEnabled') && fields[k] === false) {
+return { allowed: false, reason: 'Disabling "' + k + '" via tags is blocked by security policy' };
+}
+}
+}
+}
+return { allowed: true };
+}
+function redactSecrets(input) {
+if (input == null) return input;
+if (typeof input !== 'object') return input;
+if (Array.isArray(input)) {
+return input.map(redactSecrets);
+}
+const out = {};
+const keys = Object.keys(input);
+for (let i = 0; i < keys.length; i++) {
+const k = keys[i];
+if (SENSITIVE_KEY_RE.test(k)) {
+out[k] = '[REDACTED]';
+} else {
+out[k] = redactSecrets(input[k]);
+}
+}
+return out;
+}
+module.exports = {
+isProtectedCluster,
+validateActionAgainstPolicy,
+redactSecrets
+};
 } };
 __modules["atlasApiClient"] = { loaded: false, exports: null, fn: function(require, module, exports) {
 'use strict';
-
 const ATLAS_API_BASE = 'https://cloud.mongodb.com/api/atlas/v2';
 const ATLAS_OAUTH_TOKEN_URL = 'https://cloud.mongodb.com/api/oauth/token';
-
 function toBase64(str) {
-  if (typeof Buffer !== 'undefined') {
-    return Buffer.from(str, 'utf8').toString('base64');
-  }
-  throw new Error('Base64 encoding unavailable in runtime');
+if (typeof Buffer !== 'undefined') {
+return Buffer.from(str, 'utf8').toString('base64');
 }
-
+throw new Error('Base64 encoding unavailable in runtime');
+}
 function parseJsonBody(response) {
-  const txt = response && response.body && typeof response.body.text === 'function'
-    ? response.body.text()
-    : (typeof response.body === 'string' ? response.body : '');
-  if (!txt) return {};
-  try {
-    return JSON.parse(txt);
-  } catch (e) {
-    return { raw: txt };
-  }
+const txt = response && response.body && typeof response.body.text === 'function'
+? response.body.text()
+: (typeof response.body === 'string' ? response.body : '');
+if (!txt) return {};
+try {
+return JSON.parse(txt);
+} catch (e) {
+return { raw: txt };
 }
-
+}
 function createAtlasApiClient(opts) {
-  const http = opts.http;
-  const orgId = opts.orgId;
-  const apiVersion = opts.apiVersion || '2025-03-12';
-  const pageSize = opts.pageSize || 100;
-  const acceptHeader = 'application/vnd.atlas.' + apiVersion + '+json';
-
-  let resolvedAuthMode = opts.authMode || 'auto';
-  if (resolvedAuthMode === 'auto') {
-    if (opts.clientId && opts.clientSecret) {
-      resolvedAuthMode = 'oauth';
-    } else if (opts.publicKey && opts.privateKey) {
-      resolvedAuthMode = 'digest';
-    } else {
-      throw new Error('No Atlas API credentials configured. Set Service Account (ATLAS_CLIENT_ID/ATLAS_CLIENT_SECRET) or API Key (ATLAS_PUBLIC_KEY/ATLAS_PRIVATE_KEY).');
-    }
-  }
-
-  let cachedToken = null;
-
-  async function getAccessToken() {
-    if (cachedToken) return cachedToken;
-    const basic = toBase64(opts.clientId + ':' + opts.clientSecret);
-    const resp = await http.post({
-      url: ATLAS_OAUTH_TOKEN_URL,
-      headers: {
-        Authorization: ['Basic ' + basic],
-        'Content-Type': ['application/x-www-form-urlencoded']
-      },
-      body: 'grant_type=client_credentials'
-    });
-    const data = parseJsonBody(resp);
-    if (resp.statusCode >= 400 || !data.access_token) {
-      throw new Error('OAuth2 token request failed (' + resp.statusCode + '): ' + (data.error_description || data.error || 'unknown error'));
-    }
-    cachedToken = data.access_token;
-    return cachedToken;
-  }
-
-  async function request(method, path, bodyObj) {
-    const url = ATLAS_API_BASE + path;
-    const req = {
-      url: url,
-      headers: {
-        Accept: [acceptHeader],
-        'Content-Type': ['application/json']
-      }
-    };
-
-    if (resolvedAuthMode === 'oauth') {
-      const token = await getAccessToken();
-      req.headers.Authorization = ['Bearer ' + token];
-    } else {
-      req.digestAuth = true;
-      req.username = opts.publicKey;
-      req.password = opts.privateKey;
-    }
-
-    if (bodyObj !== undefined) {
-      // Serialize ourselves. Atlas Functions' encodeBodyAsJSON uses Extended JSON, which turns
-      // every JS number into {"$numberDouble": "7"}; the Admin API rejects that (live test, 2026-12-11).
-      req.body = JSON.stringify(bodyObj);
-    }
-
-    const fn = method === 'GET' ? http.get : (method === 'PATCH' ? http.patch : http.post);
-    const resp = await fn.call(http, req);
-    const data = parseJsonBody(resp);
-
-    if (resp.statusCode === 403) {
-      throw new Error(
-        'Atlas Admin API returned 403 Forbidden for ' + method + ' ' + path +
-        '. Check Service Account/API Key permissions and ensure Atlas Functions outbound IPs are on the API Access List.'
-      );
-    }
-    if (resp.statusCode >= 400) {
-      const detail = data.detail || data.reason || data.errorCode || JSON.stringify(data);
-      throw new Error('Atlas Admin API error (' + resp.statusCode + ') on ' + method + ' ' + path + ': ' + detail);
-    }
-    return data;
-  }
-
-  async function paginate(path) {
-    const all = [];
-    let pageNum = 1;
-    const sep = path.indexOf('?') === -1 ? '?' : '&';
-    while (true) {
-      const data = await request('GET', path + sep + 'itemsPerPage=' + pageSize + '&pageNum=' + pageNum);
-      const results = Array.isArray(data.results) ? data.results : [];
-      for (let i = 0; i < results.length; i++) all.push(results[i]);
-      const total = typeof data.totalCount === 'number' ? data.totalCount : all.length;
-      if (results.length === 0 || all.length >= total) break;
-      pageNum += 1;
-    }
-    return all;
-  }
-
-  return {
-    listProjects: function () {
-      return paginate('/orgs/' + orgId + '/groups');
-    },
-    listClusters: function (projectId) {
-      return paginate('/groups/' + projectId + '/clusters');
-    },
-    patchCluster: function (projectId, clusterName, payload) {
-      return request('PATCH', '/groups/' + projectId + '/clusters/' + encodeURIComponent(clusterName), payload);
-    },
-    getSearchDeployment: function (projectId, clusterName) {
-      return request('GET', '/groups/' + projectId + '/clusters/' + encodeURIComponent(clusterName) + '/search/deployment');
-    },
-    patchSearchDeployment: function (projectId, clusterName, payload) {
-      return request('PATCH', '/groups/' + projectId + '/clusters/' + encodeURIComponent(clusterName) + '/search/deployment', payload);
-    }
-  };
+const http = opts.http;
+const orgId = opts.orgId;
+const apiVersion = opts.apiVersion || '2025-03-12';
+const pageSize = opts.pageSize || 100;
+const acceptHeader = 'application/vnd.atlas.' + apiVersion + '+json';
+let resolvedAuthMode = opts.authMode || 'auto';
+if (resolvedAuthMode === 'auto') {
+if (opts.clientId && opts.clientSecret) {
+resolvedAuthMode = 'oauth';
+} else if (opts.publicKey && opts.privateKey) {
+resolvedAuthMode = 'digest';
+} else {
+throw new Error('No Atlas API credentials configured. Set Service Account (ATLAS_CLIENT_ID/ATLAS_CLIENT_SECRET) or API Key (ATLAS_PUBLIC_KEY/ATLAS_PRIVATE_KEY).');
 }
-
-module.exports = {
-  createAtlasApiClient
+}
+let cachedToken = null;
+async function getAccessToken() {
+if (cachedToken) return cachedToken;
+const basic = toBase64(opts.clientId + ':' + opts.clientSecret);
+const resp = await http.post({
+url: ATLAS_OAUTH_TOKEN_URL,
+headers: {
+Authorization: ['Basic ' + basic],
+'Content-Type': ['application/x-www-form-urlencoded']
+},
+body: 'grant_type=client_credentials'
+});
+const data = parseJsonBody(resp);
+if (resp.statusCode >= 400 || !data.access_token) {
+throw new Error('OAuth2 token request failed (' + resp.statusCode + '): ' + (data.error_description || data.error || 'unknown error'));
+}
+cachedToken = data.access_token;
+return cachedToken;
+}
+async function request(method, path, bodyObj) {
+const url = ATLAS_API_BASE + path;
+const req = {
+url: url,
+headers: {
+Accept: [acceptHeader],
+'Content-Type': ['application/json']
+}
 };
-
+if (resolvedAuthMode === 'oauth') {
+const token = await getAccessToken();
+req.headers.Authorization = ['Bearer ' + token];
+} else {
+req.digestAuth = true;
+req.username = opts.publicKey;
+req.password = opts.privateKey;
+}
+if (bodyObj !== undefined) {
+req.body = JSON.stringify(bodyObj);
+}
+const fn = method === 'GET' ? http.get : (method === 'PATCH' ? http.patch : http.post);
+const resp = await fn.call(http, req);
+const data = parseJsonBody(resp);
+if (resp.statusCode === 403) {
+throw new Error(
+'Atlas Admin API returned 403 Forbidden for ' + method + ' ' + path +
+'. Check Service Account/API Key permissions and ensure Atlas Functions outbound IPs are on the API Access List.'
+);
+}
+if (resp.statusCode >= 400) {
+const detail = data.detail || data.reason || data.errorCode || JSON.stringify(data);
+throw new Error('Atlas Admin API error (' + resp.statusCode + ') on ' + method + ' ' + path + ': ' + detail);
+}
+return data;
+}
+async function paginate(path) {
+const all = [];
+let pageNum = 1;
+const sep = path.indexOf('?') === -1 ? '?' : '&';
+while (true) {
+const data = await request('GET', path + sep + 'itemsPerPage=' + pageSize + '&pageNum=' + pageNum);
+const results = Array.isArray(data.results) ? data.results : [];
+for (let i = 0; i < results.length; i++) all.push(results[i]);
+const total = typeof data.totalCount === 'number' ? data.totalCount : all.length;
+if (results.length === 0 || all.length >= total) break;
+pageNum += 1;
+}
+return all;
+}
+return {
+listProjects: function () {
+return paginate('/orgs/' + orgId + '/groups');
+},
+listClusters: function (projectId) {
+return paginate('/groups/' + projectId + '/clusters');
+},
+patchCluster: function (projectId, clusterName, payload) {
+return request('PATCH', '/groups/' + projectId + '/clusters/' + encodeURIComponent(clusterName), payload);
+},
+getSearchDeployment: function (projectId, clusterName) {
+return request('GET', '/groups/' + projectId + '/clusters/' + encodeURIComponent(clusterName) + '/search/deployment');
+},
+patchSearchDeployment: function (projectId, clusterName, payload) {
+return request('PATCH', '/groups/' + projectId + '/clusters/' + encodeURIComponent(clusterName) + '/search/deployment', payload);
+}
+};
+}
+module.exports = {
+createAtlasApiClient
+};
 } };
 __modules["stateStore"] = { loaded: false, exports: null, fn: function(require, module, exports) {
 'use strict';
-
 function createStateStore(mongodbService, dbName, retentionDays) {
-  if (!mongodbService) {
-    // Graceful no-op fallback if no cluster is linked
-    return {
-      enabled: false,
-      ensureIndexes: async function () {},
-      getExistingLockKeys: async function () { return []; },
-      recordLockKeys: async function () {},
-      insertRun: async function () {},
-      insertExecutions: async function () {},
-      queryAuditHistory: async function () { return { runs: [], executions: [], note: 'No state cluster linked' }; }
-    };
-  }
-
-  const db = mongodbService.db(dbName || 'atlas_scheduler');
-  const runsCol = db.collection('runs');
-  const executionsCol = db.collection('executions');
-  const locksCol = db.collection('locks');
-  const ttlSeconds = Math.max(1, retentionDays || 90) * 86400;
-
-  return {
-    enabled: true,
-    ensureIndexes: async function () {
-      // Idempotent TTL & query index creation (safe on M0)
-      try {
-        await runsCol.createIndex({ startedAt: 1 }, { expireAfterSeconds: ttlSeconds });
-        await executionsCol.createIndex({ timestamp: 1 }, { expireAfterSeconds: ttlSeconds });
-        await executionsCol.createIndex({ projectId: 1, clusterName: 1, timestamp: -1 });
-        await locksCol.createIndex({ createdAt: 1 }, { expireAfterSeconds: 7 * 86400 });
-        await locksCol.createIndex({ lockKey: 1 }, { unique: true });
-      } catch (e) {
-        // Ignore index-already-exists / option mismatch errors
-      }
-    },
-    getExistingLockKeys: async function (bucketKey) {
-      const docs = await locksCol.find({ bucketKey: bucketKey }, { lockKey: 1 }).toArray();
-      return docs.map(function (d) { return d.lockKey; });
-    },
-    recordLockKeys: async function (keys, bucketKey) {
-      if (!keys || keys.length === 0) return;
-      const now = new Date();
-      const docs = keys.map(function (k) {
-        return { lockKey: k, bucketKey: bucketKey, createdAt: now };
-      });
-      try {
-        await locksCol.insertMany(docs, { ordered: false });
-      } catch (e) {
-        // Ignore duplicate key errors on concurrent retries
-      }
-    },
-    insertRun: async function (doc) {
-      await runsCol.insertOne(doc);
-    },
-    insertExecutions: async function (docs) {
-      if (!docs || docs.length === 0) return;
-      await executionsCol.insertMany(docs);
-    },
-    queryAuditHistory: async function (opts) {
-      const days = Math.min(Math.max((opts && opts.days) || 7, 1), 90);
-      const since = new Date(Date.now() - days * 86400000);
-      const execFilter = { timestamp: { $gte: since } };
-      if (opts && opts.projectId) execFilter.projectId = opts.projectId;
-      if (opts && opts.clusterName) execFilter.clusterName = opts.clusterName;
-      if (opts && opts.status) execFilter.status = opts.status;
-
-      const runs = await runsCol.find({ startedAt: { $gte: since } }).sort({ startedAt: -1 }).limit(50).toArray();
-      const executions = await executionsCol.find(execFilter).sort({ timestamp: -1 }).limit(200).toArray();
-      return { runs: runs, executions: executions };
-    }
-  };
-}
-
-module.exports = {
-  createStateStore
+if (!mongodbService) {
+return {
+enabled: false,
+ensureIndexes: async function () {},
+getExistingLockKeys: async function () { return []; },
+recordLockKeys: async function () {},
+insertRun: async function () {},
+insertExecutions: async function () {},
+queryAuditHistory: async function () { return { runs: [], executions: [], note: 'No state cluster linked' }; }
 };
-
+}
+const db = mongodbService.db(dbName || 'atlas_scheduler');
+const runsCol = db.collection('runs');
+const executionsCol = db.collection('executions');
+const locksCol = db.collection('locks');
+const ttlSeconds = Math.max(1, retentionDays || 90) * 86400;
+return {
+enabled: true,
+ensureIndexes: async function () {
+try {
+await runsCol.createIndex({ startedAt: 1 }, { expireAfterSeconds: ttlSeconds });
+await executionsCol.createIndex({ timestamp: 1 }, { expireAfterSeconds: ttlSeconds });
+await executionsCol.createIndex({ projectId: 1, clusterName: 1, timestamp: -1 });
+await locksCol.createIndex({ createdAt: 1 }, { expireAfterSeconds: 7 * 86400 });
+await locksCol.createIndex({ lockKey: 1 }, { unique: true });
+} catch (e) {
+}
+},
+getExistingLockKeys: async function (bucketKey) {
+const docs = await locksCol.find({ bucketKey: bucketKey }, { lockKey: 1 }).toArray();
+return docs.map(function (d) { return d.lockKey; });
+},
+recordLockKeys: async function (keys, bucketKey) {
+if (!keys || keys.length === 0) return;
+const now = new Date();
+const docs = keys.map(function (k) {
+return { lockKey: k, bucketKey: bucketKey, createdAt: now };
+});
+try {
+await locksCol.insertMany(docs, { ordered: false });
+} catch (e) {
+}
+},
+insertRun: async function (doc) {
+await runsCol.insertOne(doc);
+},
+insertExecutions: async function (docs) {
+if (!docs || docs.length === 0) return;
+await executionsCol.insertMany(docs);
+},
+queryAuditHistory: async function (opts) {
+const days = Math.min(Math.max((opts && opts.days) || 7, 1), 90);
+const since = new Date(Date.now() - days * 86400000);
+const execFilter = { timestamp: { $gte: since } };
+if (opts && opts.projectId) execFilter.projectId = opts.projectId;
+if (opts && opts.clusterName) execFilter.clusterName = opts.clusterName;
+if (opts && opts.status) execFilter.status = opts.status;
+const runs = await runsCol.find({ startedAt: { $gte: since } }).sort({ startedAt: -1 }).limit(50).toArray();
+const executions = await executionsCol.find(execFilter).sort({ timestamp: -1 }).limit(200).toArray();
+return { runs: runs, executions: executions };
+}
+};
+}
+module.exports = {
+createStateStore
+};
 } };
 __modules["notifier"] = { loaded: false, exports: null, fn: function(require, module, exports) {
 'use strict';
-
 function buildHighlights(executions) {
-  const list = Array.isArray(executions) ? executions : [];
-  const highlights = [];
-  for (let i = 0; i < list.length; i++) {
-    const ex = list[i];
-    const hasFallback = Array.isArray(ex.fallbackAttempts) && ex.fallbackAttempts.length > 0;
-    const isPolicyBlock = ex.status === 'skipped' && ex.errorMessage && ex.errorMessage.indexOf('Blocked by security policy') === 0;
-    const isInteresting = ex.status === 'applied' || ex.status === 'error' || ex.status === 'dry_run' || isPolicyBlock || hasFallback;
-    if (!isInteresting) continue;
-    highlights.push({
-      projectName: ex.projectName,
-      clusterName: ex.clusterName,
-      ruleName: ex.ruleName,
-      status: ex.status,
-      actionSummary: ex.actionSummary || null,
-      fallbackCount: hasFallback ? ex.fallbackAttempts.length : 0,
-      errorMessage: ex.errorMessage || null
-    });
-  }
-  return highlights;
+const list = Array.isArray(executions) ? executions : [];
+const highlights = [];
+for (let i = 0; i < list.length; i++) {
+const ex = list[i];
+const hasFallback = Array.isArray(ex.fallbackAttempts) && ex.fallbackAttempts.length > 0;
+const isPolicyBlock = ex.status === 'skipped' && ex.errorMessage && ex.errorMessage.indexOf('Blocked by security policy') === 0;
+const isInteresting = ex.status === 'applied' || ex.status === 'error' || ex.status === 'dry_run' || isPolicyBlock || hasFallback;
+if (!isInteresting) continue;
+highlights.push({
+projectName: ex.projectName,
+clusterName: ex.clusterName,
+ruleName: ex.ruleName,
+status: ex.status,
+actionSummary: ex.actionSummary || null,
+fallbackCount: hasFallback ? ex.fallbackAttempts.length : 0,
+errorMessage: ex.errorMessage || null
+});
 }
-
+return highlights;
+}
 function formatHighlightLine(h) {
-  let line = '• [' + h.status.toUpperCase() + '] ' + h.projectName + '/' + h.clusterName + ' (' + h.ruleName + ')';
-  if (h.actionSummary) line += ': ' + h.actionSummary;
-  if (h.fallbackCount > 0) line += ' [fallback after ' + h.fallbackCount + ' attempt(s)]';
-  if (h.errorMessage) line += ' — ' + h.errorMessage;
-  return line;
+let line = '• [' + h.status.toUpperCase() + '] ' + h.projectName + '/' + h.clusterName + ' (' + h.ruleName + ')';
+if (h.actionSummary) line += ': ' + h.actionSummary;
+if (h.fallbackCount > 0) line += ' [fallback after ' + h.fallbackCount + ' attempt(s)]';
+if (h.errorMessage) line += ' — ' + h.errorMessage;
+return line;
 }
-
 function detectWebhookChannel(webhookUrl, configuredChannel) {
-  const explicit = String(configuredChannel || 'auto').toLowerCase().trim();
-  if (explicit && explicit !== 'auto') return explicit;
-  const u = String(webhookUrl || '').toLowerCase();
-  if (u.indexOf('hooks.slack.com') !== -1) return 'slack';
-  if (u.indexOf('chat.googleapis.com') !== -1) return 'google_chat';
-  if (u.indexOf('webhook.office.com') !== -1 || u.indexOf('logic.azure.com') !== -1 || u.indexOf('powerplatform.com') !== -1) return 'teams';
-  if (u.indexOf('discord.com/api/webhooks') !== -1 || u.indexOf('discordapp.com/api/webhooks') !== -1) return 'discord';
-  return 'generic';
+const explicit = String(configuredChannel || 'auto').toLowerCase().trim();
+if (explicit && explicit !== 'auto') return explicit;
+const u = String(webhookUrl || '').toLowerCase();
+if (u.indexOf('hooks.slack.com') !== -1) return 'slack';
+if (u.indexOf('chat.googleapis.com') !== -1) return 'google_chat';
+if (u.indexOf('webhook.office.com') !== -1 || u.indexOf('logic.azure.com') !== -1 || u.indexOf('powerplatform.com') !== -1) return 'teams';
+if (u.indexOf('discord.com/api/webhooks') !== -1 || u.indexOf('discordapp.com/api/webhooks') !== -1) return 'discord';
+return 'generic';
 }
-
 function buildChannelPayload(channel, parts) {
-  if (channel === 'slack') {
-    return {
-      text: parts.fullText,
-      blocks: [
-        { type: 'header', text: { type: 'plain_text', text: parts.title } },
-        { type: 'section', text: { type: 'mrkdwn', text: parts.summaryText } }
-      ].concat(
-        parts.detailLines.length > 0
-          ? [{ type: 'section', text: { type: 'mrkdwn', text: parts.detailLines.join('\n') } }]
-          : []
-      )
-    };
-  }
-  if (channel === 'google_chat') {
-    return { text: parts.fullText };
-  }
-  if (channel === 'teams') {
-    return { title: parts.title, text: parts.fullText };
-  }
-  if (channel === 'discord') {
-    const content = parts.fullText.length > 1990 ? parts.fullText.slice(0, 1987) + '...' : parts.fullText;
-    return { content: content };
-  }
-  return parts.genericPayload;
-}
-
-async function sendWebhookNotification(opts) {
-  const webhookUrl = opts.webhookUrl;
-  const mode = opts.webhookMode || 'actions_and_errors';
-  const summary = opts.summary;
-  const http = opts.http;
-  const highlights = buildHighlights(opts.executions);
-
-  if (!webhookUrl || mode === 'off' || !http) return { sent: false };
-  if (webhookUrl.indexOf('https://') !== 0) {
-    return { sent: false, reason: 'WEBHOOK_URL must use https://' };
-  }
-
-  const hasActions = (summary.actionsApplied || 0) > 0 || (summary.dryRunCount || 0) > 0;
-  const hasErrors = (summary.errorCount || 0) > 0;
-  const hasPolicyBlocksOrFallbacks = highlights.some(function (h) {
-    return h.fallbackCount > 0 || (h.errorMessage && h.errorMessage.indexOf('Blocked by security policy') === 0);
-  });
-
-  if (mode === 'errors_only' && !hasErrors && !hasPolicyBlocksOrFallbacks) return { sent: false };
-  if (mode === 'actions_and_errors' && !hasActions && !hasErrors && !hasPolicyBlocksOrFallbacks) return { sent: false };
-
-  const channel = detectWebhookChannel(webhookUrl, opts.webhookChannel);
-  const title = 'Atlas Scheduler Run' + (summary.dryRun ? ' (DRY RUN)' : '');
-  const summaryText =
-    title + ' | Bucket: ' + summary.bucketKey +
-    ' | Scanned: ' + summary.clustersScanned +
-    ' | Applied: ' + summary.actionsApplied +
-    ' | DryRun: ' + summary.dryRunCount +
-    ' | Skipped: ' + summary.skippedCount +
-    ' | Errors: ' + summary.errorCount;
-
-  const detailLines = highlights.slice(0, 15).map(formatHighlightLine);
-  const fullText = detailLines.length > 0 ? summaryText + '\n' + detailLines.join('\n') : summaryText;
-
-  const body = buildChannelPayload(channel, {
-    title: title,
-    summaryText: summaryText,
-    detailLines: detailLines,
-    fullText: fullText,
-    genericPayload: { event: 'atlas_scheduler_run', summary: summary, highlights: highlights }
-  });
-
-  await http.post({
-    url: webhookUrl,
-    headers: { 'Content-Type': ['application/json'] },
-    body: JSON.stringify(body)
-  });
-  return { sent: true, channel: channel, highlightCount: highlights.length };
-}
-
-async function sendDailyDigestNotification(opts) {
-  const webhookUrl = opts.webhookUrl;
-  const http = opts.http;
-  if (!webhookUrl || !http) return { sent: false };
-  if (webhookUrl.indexOf('https://') !== 0) {
-    return { sent: false, reason: 'WEBHOOK_URL must use https://' };
-  }
-
-  const channel = detectWebhookChannel(webhookUrl, opts.webhookChannel);
-  const tz = opts.timezone || 'UTC';
-  const dateKey = opts.dateKey || '';
-  const events = Array.isArray(opts.events) ? opts.events : [];
-  const title = 'Atlas Scheduler Daily Digest (' + dateKey + ', next 24h)';
-  const summaryText =
-    title + ' | Timezone: ' + tz + ' | Scheduled events: ' + events.length;
-
-  const detailLines = events.length > 0
-    ? events.slice(0, 25).map(function (ev) {
-        return '• ' + ev.scheduledLocal + ' — ' + ev.projectName + '/' + ev.clusterName +
-          ' (' + ev.ruleName + '): ' + ev.actionSummary;
-      })
-    : ['No scheduled cluster events in the next 24 hours.'];
-
-  if (events.length > 25) {
-    detailLines.push('...and ' + (events.length - 25) + ' more event(s).');
-  }
-
-  const fullText = summaryText + '\n' + detailLines.join('\n');
-  const body = buildChannelPayload(channel, {
-    title: title,
-    summaryText: summaryText,
-    detailLines: detailLines,
-    fullText: fullText,
-    genericPayload: {
-      event: 'atlas_scheduler_daily_digest',
-      dateKey: dateKey,
-      timezone: tz,
-      eventCount: events.length,
-      events: events
-    }
-  });
-
-  await http.post({
-    url: webhookUrl,
-    headers: { 'Content-Type': ['application/json'] },
-    body: JSON.stringify(body)
-  });
-  return { sent: true, channel: channel, eventCount: events.length };
-}
-
-module.exports = {
-  sendWebhookNotification,
-  sendDailyDigestNotification,
-  detectWebhookChannel,
-  buildHighlights
+if (channel === 'slack') {
+return {
+text: parts.fullText,
+blocks: [
+{ type: 'header', text: { type: 'plain_text', text: parts.title } },
+{ type: 'section', text: { type: 'mrkdwn', text: parts.summaryText } }
+].concat(
+parts.detailLines.length > 0
+? [{ type: 'section', text: { type: 'mrkdwn', text: parts.detailLines.join('\n') } }]
+: []
+)
 };
-
+}
+if (channel === 'google_chat') {
+return { text: parts.fullText };
+}
+if (channel === 'teams') {
+return { title: parts.title, text: parts.fullText };
+}
+if (channel === 'discord') {
+const content = parts.fullText.length > 1990 ? parts.fullText.slice(0, 1987) + '...' : parts.fullText;
+return { content: content };
+}
+return parts.genericPayload;
+}
+async function sendWebhookNotification(opts) {
+const webhookUrl = opts.webhookUrl;
+const mode = opts.webhookMode || 'actions_and_errors';
+const summary = opts.summary;
+const http = opts.http;
+const highlights = buildHighlights(opts.executions);
+if (!webhookUrl || mode === 'off' || !http) return { sent: false };
+if (webhookUrl.indexOf('https://') !== 0) {
+return { sent: false, reason: 'WEBHOOK_URL must use https://' };
+}
+const hasActions = (summary.actionsApplied || 0) > 0 || (summary.dryRunCount || 0) > 0;
+const hasErrors = (summary.errorCount || 0) > 0;
+const hasPolicyBlocksOrFallbacks = highlights.some(function (h) {
+return h.fallbackCount > 0 || (h.errorMessage && h.errorMessage.indexOf('Blocked by security policy') === 0);
+});
+if (mode === 'errors_only' && !hasErrors && !hasPolicyBlocksOrFallbacks) return { sent: false };
+if (mode === 'actions_and_errors' && !hasActions && !hasErrors && !hasPolicyBlocksOrFallbacks) return { sent: false };
+const channel = detectWebhookChannel(webhookUrl, opts.webhookChannel);
+const title = 'Atlas Scheduler Run' + (summary.dryRun ? ' (DRY RUN)' : '');
+const summaryText =
+title + ' | Bucket: ' + summary.bucketKey +
+' | Scanned: ' + summary.clustersScanned +
+' | Applied: ' + summary.actionsApplied +
+' | DryRun: ' + summary.dryRunCount +
+' | Skipped: ' + summary.skippedCount +
+' | Errors: ' + summary.errorCount;
+const detailLines = highlights.slice(0, 15).map(formatHighlightLine);
+const fullText = detailLines.length > 0 ? summaryText + '\n' + detailLines.join('\n') : summaryText;
+const body = buildChannelPayload(channel, {
+title: title,
+summaryText: summaryText,
+detailLines: detailLines,
+fullText: fullText,
+genericPayload: { event: 'atlas_scheduler_run', summary: summary, highlights: highlights }
+});
+await http.post({
+url: webhookUrl,
+headers: { 'Content-Type': ['application/json'] },
+body: JSON.stringify(body)
+});
+return { sent: true, channel: channel, highlightCount: highlights.length };
+}
+async function sendDailyDigestNotification(opts) {
+const webhookUrl = opts.webhookUrl;
+const http = opts.http;
+if (!webhookUrl || !http) return { sent: false };
+if (webhookUrl.indexOf('https://') !== 0) {
+return { sent: false, reason: 'WEBHOOK_URL must use https://' };
+}
+const channel = detectWebhookChannel(webhookUrl, opts.webhookChannel);
+const tz = opts.timezone || 'UTC';
+const dateKey = opts.dateKey || '';
+const events = Array.isArray(opts.events) ? opts.events : [];
+const title = 'Atlas Scheduler Daily Digest (' + dateKey + ', next 24h)';
+const summaryText =
+title + ' | Timezone: ' + tz + ' | Scheduled events: ' + events.length;
+const detailLines = events.length > 0
+? events.slice(0, 25).map(function (ev) {
+return '• ' + ev.scheduledLocal + ' — ' + ev.projectName + '/' + ev.clusterName +
+' (' + ev.ruleName + '): ' + ev.actionSummary;
+})
+: ['No scheduled cluster events in the next 24 hours.'];
+if (events.length > 25) {
+detailLines.push('...and ' + (events.length - 25) + ' more event(s).');
+}
+const fullText = summaryText + '\n' + detailLines.join('\n');
+const body = buildChannelPayload(channel, {
+title: title,
+summaryText: summaryText,
+detailLines: detailLines,
+fullText: fullText,
+genericPayload: {
+event: 'atlas_scheduler_daily_digest',
+dateKey: dateKey,
+timezone: tz,
+eventCount: events.length,
+events: events
+}
+});
+await http.post({
+url: webhookUrl,
+headers: { 'Content-Type': ['application/json'] },
+body: JSON.stringify(body)
+});
+return { sent: true, channel: channel, eventCount: events.length };
+}
+module.exports = {
+sendWebhookNotification,
+sendDailyDigestNotification,
+detectWebhookChannel,
+buildHighlights
+};
 } };
 __modules["schedulerEngine"] = { loaded: false, exports: null, fn: function(require, module, exports) {
 'use strict';
-
 const { DEFAULT_CONFIG, stepInstanceTier, stepSearchTier } = require('./constants');
 const { formatLocalTimestamp, localToUtcDate, utcToLocalParts } = require('./timezone');
 const { parseClusterTags } = require('./tagParser');
 const {
-  getEvaluationWindow,
-  evaluateRulesForWindow,
-  resolveConflicts,
-  generateUpcomingEvents
+getEvaluationWindow,
+evaluateRulesForWindow,
+resolveConflicts,
+generateUpcomingEvents
 } = require('./scheduleEvaluator');
 const { buildClusterPatch, buildSearchDeploymentPatch, isDedicatedCluster } = require('./patchBuilder');
 const { validateActionAgainstPolicy, redactSecrets } = require('./securityPolicy');
 const { sendWebhookNotification, sendDailyDigestNotification } = require('./notifier');
-
 function mergeDefaults(userConfig) {
-  return Object.assign({}, DEFAULT_CONFIG, userConfig || {});
+return Object.assign({}, DEFAULT_CONFIG, userConfig || {});
 }
-
 function getDailyDigestTarget(win, config) {
-  if (!config || config.dailyDigestEnabled === false) return null;
-  const tz = config.defaultTimezone || 'UTC';
-  const hour = typeof config.dailyDigestHour === 'number' ? config.dailyDigestHour : 9;
-  const local = utcToLocalParts(win.windowStart, tz);
-  const targetUtc = localToUtcDate(
-    { year: local.year, month: local.month, day: local.day, hour: hour, minute: 0 },
-    tz
-  );
-  if (!targetUtc) return null;
-  const tMs = targetUtc.getTime();
-  if (tMs >= win.windowStart.getTime() && tMs < win.windowEnd.getTime()) {
-    const pad2 = function (n) { return n < 10 ? '0' + n : String(n); };
-    const dateKey = local.year + '-' + pad2(local.month) + '-' + pad2(local.day);
-    return {
-      dateKey: dateKey,
-      timezone: tz,
-      lockKey: 'daily_digest:' + dateKey
-    };
-  }
-  return null;
-}
-
-function shouldIncludeProject(projectId, config) {
-  if (Array.isArray(config.excludedProjectIds) && config.excludedProjectIds.indexOf(projectId) !== -1) {
-    return false;
-  }
-  if (Array.isArray(config.includedProjectIds) && config.includedProjectIds.length > 0) {
-    return config.includedProjectIds.indexOf(projectId) !== -1;
-  }
-  return true;
-}
-
-function shouldIncludeCluster(clusterName, config) {
-  if (Array.isArray(config.excludedClusterNames) && config.excludedClusterNames.indexOf(clusterName) !== -1) {
-    return false;
-  }
-  return true;
-}
-
-function resolveSnoozeUntilDate(parsed) {
-  if (!parsed || !parsed.snoozeUntil) return null;
-  const s = parsed.snoozeUntil;
-  return localToUtcDate(
-    { year: s.year, month: s.month, day: s.day, hour: s.hour, minute: s.minute },
-    s.timezone || parsed.timezone || 'UTC'
-  );
-}
-
-function findActiveBlackout(nowDate, config) {
-  const list = (config && Array.isArray(config.blackoutWindows)) ? config.blackoutWindows : [];
-  const t = nowDate.getTime();
-  for (let i = 0; i < list.length; i++) {
-    const bw = list[i];
-    if (!bw || !bw.start || !bw.end) continue;
-    const startMs = new Date(bw.start).getTime();
-    const endMs = new Date(bw.end).getTime();
-    if (!isNaN(startMs) && !isNaN(endMs) && t >= startMs && t < endMs) {
-      return bw;
-    }
-  }
-  return null;
-}
-
-function isSearchScaleAction(action) {
-  return Boolean(action && action.type === 'scale' && (action.searchInstanceSize || action.searchTierDelta || action.searchNodes !== undefined));
-}
-
-function findExpiredOnceTagKeys(parsed, windowStart) {
-  const expired = [];
-  const startMs = windowStart.getTime();
-  for (let i = 0; i < parsed.rules.length; i++) {
-    const r = parsed.rules[i];
-    if (!r.tagKey || r.isPreset || !r.schedule || r.schedule.type !== 'ONCE') continue;
-    const s = r.schedule;
-    const targetUtc = localToUtcDate(
-      { year: s.year, month: s.month, day: s.day, hour: s.hour, minute: s.minute },
-      s.timezone || parsed.timezone || 'UTC'
-    );
-    if (targetUtc && targetUtc.getTime() < startMs) {
-      expired.push(r.tagKey);
-    }
-  }
-  return expired;
-}
-
-function classifyTierPatchError(msg) {
-  const s = String(msg || '');
-  if (/out_of_capacity|insufficient[_\s]capacity|\bcapacity\b|no[_\s]available[_\s]hosts/i.test(s)) {
-    return 'capacity';
-  }
-  if (/instance[_\s]?size|invalid[_\s]tier|not[_\s]available[_\s]in|unsupported[_\s]in[_\s]region|invalid_enum_value/i.test(s)) {
-    return 'invalid_tier';
-  }
-  return 'other';
-}
-
-function getScaleDirection(action, cluster) {
-  if (!action || action.type !== 'scale') return 0;
-  if (action.tierDelta) return action.tierDelta > 0 ? 1 : -1;
-  if (action.analyticsTierDelta) return action.analyticsTierDelta > 0 ? 1 : -1;
-
-  // Explicit tier: compare requested tier against cluster's current tier
-  const specs = (cluster && cluster.replicationSpecs) || [];
-  for (let s = 0; s < specs.length; s++) {
-    const rcs = specs[s].regionConfigs || [];
-    for (let r = 0; r < rcs.length; r++) {
-      const rc = rcs[r];
-      if (action.regionName && rc.regionName !== action.regionName) continue;
-      if (action.instanceSize && rc.electableSpecs && rc.electableSpecs.instanceSize) {
-        const cur = rc.electableSpecs.instanceSize;
-        if (cur !== action.instanceSize) {
-          const up = stepInstanceTier(cur, 1);
-          // Compare via ladder order
-          let probe = cur;
-          for (let k = 1; k <= 20; k++) {
-            const next = stepInstanceTier(cur, k);
-            if (next === action.instanceSize) return 1;
-            if (next === probe) break;
-            probe = next;
-          }
-          return up ? -1 : 0;
-        }
-      }
-      if (action.analyticsInstanceSize && rc.analyticsSpecs && (rc.analyticsSpecs.nodeCount || 0) > 0 && rc.analyticsSpecs.instanceSize) {
-        const cur = rc.analyticsSpecs.instanceSize;
-        if (cur !== action.analyticsInstanceSize) {
-          let probe = cur;
-          for (let k = 1; k <= 20; k++) {
-            const next = stepInstanceTier(cur, k);
-            if (next === action.analyticsInstanceSize) return 1;
-            if (next === probe) break;
-            probe = next;
-          }
-          return -1;
-        }
-      }
-    }
-  }
-  return 0;
-}
-
-function stepActionForFallback(action, step) {
-  const next = Object.assign({}, action);
-  if (next.tierDelta) {
-    next.tierDelta += step;
-  } else if (next.instanceSize) {
-    const stepped = stepInstanceTier(next.instanceSize, step);
-    if (stepped) next.instanceSize = stepped;
-  }
-  if (next.analyticsTierDelta) {
-    next.analyticsTierDelta += step;
-  } else if (next.analyticsInstanceSize) {
-    const stepped = stepInstanceTier(next.analyticsInstanceSize, step);
-    if (stepped) next.analyticsInstanceSize = stepped;
-  }
-  if (next.searchTierDelta) {
-    next.searchTierDelta += step;
-  } else if (next.searchInstanceSize) {
-    const stepped = stepSearchTier(next.searchInstanceSize, step);
-    if (stepped) next.searchInstanceSize = stepped;
-  }
-  return next;
-}
-
-function getFallbackStepDirection(scaleDirection, errorKind) {
-  if (!scaleDirection) return 0;
-  if (scaleDirection > 0 && (errorKind === 'capacity' || errorKind === 'invalid_tier')) {
-    return 1; // Scale up: step to next higher tier on capacity or invalid tier
-  }
-  if (scaleDirection < 0 && errorKind === 'invalid_tier') {
-    return -1; // Scale down: step to next lower tier on invalid region tier
-  }
-  if (scaleDirection < 0 && errorKind === 'capacity') {
-    return 1; // Scale down: step back up 1 tier toward starting tier (save partial cost, never go lower)
-  }
-  return 0;
-}
-
-async function runScheduler(opts) {
-  const config = mergeDefaults(opts.config);
-  if (opts.dryRunOverride !== undefined) {
-    config.dryRun = Boolean(opts.dryRunOverride);
-  }
-  const presets = opts.presets || {};
-  const api = opts.api;
-  const stateStore = opts.stateStore;
-  const now = opts.now || new Date();
-  const startedAt = new Date();
-  const runId = 'run_' + startedAt.getTime() + '_' + Math.floor(Math.random() * 10000);
-  const win = getEvaluationWindow(now, config.windowMinutes);
-  const deadlineMs = startedAt.getTime() + (config.maxRuntimeSeconds || 240) * 1000;
-
-  if (stateStore && typeof stateStore.ensureIndexes === 'function') {
-    await stateStore.ensureIndexes();
-  }
-
-  const existingLocks = stateStore ? await stateStore.getExistingLockKeys(win.bucketKey) : [];
-  const lockSet = {};
-  for (let i = 0; i < existingLocks.length; i++) lockSet[existingLocks[i]] = true;
-
-  const digestTarget =
-    opts.webhookUrl && config.webhookMode !== 'off' ? getDailyDigestTarget(win, config) : null;
-  const shouldCollectDigest = Boolean(digestTarget && !lockSet[digestTarget.lockKey]);
-  const digestEvents = [];
-
-  const projects = await api.listProjects();
-  const executions = [];
-  const newLockKeys = [];
-  const warnings = [];
-  let clustersScanned = 0;
-  let actionsApplied = 0;
-  let dryRunCount = 0;
-  let skippedCount = 0;
-  let errorCount = 0;
-
-  for (let p = 0; p < projects.length; p++) {
-    if (Date.now() > deadlineMs) {
-      warnings.push('Soft runtime deadline reached; remaining projects deferred');
-      break;
-    }
-    const proj = projects[p];
-    if (!shouldIncludeProject(proj.id, config)) continue;
-
-    let clusters = [];
-    try {
-      clusters = await api.listClusters(proj.id);
-    } catch (err) {
-      errorCount += 1;
-      warnings.push('Failed to list clusters for project ' + proj.name + ' (' + proj.id + '): ' + err.message);
-      continue;
-    }
-
-    for (let c = 0; c < clusters.length; c++) {
-      const cluster = clusters[c];
-      if (!shouldIncludeCluster(cluster.name, config)) continue;
-      clustersScanned += 1;
-
-      const parsed = parseClusterTags(cluster.tags, presets);
-      for (let w = 0; w < parsed.warnings.length; w++) {
-        warnings.push(proj.name + '/' + cluster.name + ': ' + parsed.warnings[w]);
-      }
-      if (!parsed.enabled || parsed.rules.length === 0) continue;
-
-      if (shouldCollectDigest && isDedicatedCluster(cluster)) {
-        const upcoming = generateUpcomingEvents(
-          parsed.rules,
-          win.windowStart,
-          1,
-          parsed.timezone || config.defaultTimezone || 'UTC'
-        );
-        for (let u = 0; u < upcoming.length; u++) {
-          const ev = upcoming[u];
-          const built = isSearchScaleAction(ev.rule.action)
-            ? { summary: 'Scale Atlas Search deployment' }
-            : buildClusterPatch(cluster, ev.rule.action, presets);
-          digestEvents.push({
-            scheduledUtcMs: ev.timestampUtc.getTime(),
-            scheduledLocal: formatLocalTimestamp(ev.timestampUtc, digestTarget.timezone),
-            projectName: proj.name,
-            clusterName: cluster.name,
-            ruleName: ev.rule.name,
-            actionSummary: built.summary || ev.rule.action.type
-          });
-        }
-      }
-
-      const effectiveDryRun = parsed.dryRun !== null ? parsed.dryRun : Boolean(config.dryRun);
-
-      // Auto-cleanup of expired ONCE tags (when enabled, cluster is IDLE, and not dry-run)
-      if (config.autoCleanupOneTimeTags && !effectiveDryRun && (!cluster.stateName || cluster.stateName === 'IDLE')) {
-        const expiredKeys = findExpiredOnceTagKeys(parsed, win.windowStart);
-        if (expiredKeys.length > 0) {
-          const remainingTags = (cluster.tags || []).filter(function (t) {
-            return expiredKeys.indexOf(String(t.key || '').trim()) === -1;
-          });
-          try {
-            await api.patchCluster(proj.id, cluster.name, { tags: remainingTags });
-            cluster.tags = remainingTags;
-          } catch (cleanErr) {
-            warnings.push(proj.name + '/' + cluster.name + ': failed to clean expired ONCE tags: ' + cleanErr.message);
-          }
-        }
-      }
-
-      const matched = evaluateRulesForWindow(parsed.rules, win, parsed.timezone);
-      if (matched.length === 0) continue;
-
-      const snoozeUntilDate = resolveSnoozeUntilDate(parsed);
-      const activeBlackout = findActiveBlackout(now, config);
-      const resolved = resolveConflicts(matched);
-
-      for (let r = 0; r < resolved.length; r++) {
-        const rule = resolved[r];
-        const lockKey = proj.id + ':' + cluster.name + ':' + rule.name + ':' + win.bucketKey;
-        if (lockSet[lockKey]) {
-          skippedCount += 1;
-          continue;
-        }
-
-        const execRecord = {
-          runId: runId,
-          timestamp: new Date(),
-          bucketKey: win.bucketKey,
-          projectId: proj.id,
-          projectName: proj.name,
-          clusterName: cluster.name,
-          ruleName: rule.name,
-          source: rule.source,
-          scheduleType: rule.schedule.type === 'ONCE' ? 'one-time' : 'recurring',
-          status: 'skipped'
-        };
-
-        // Snooze & blackout checks
-        if (snoozeUntilDate && now.getTime() < snoozeUntilDate.getTime()) {
-          execRecord.status = 'skipped';
-          execRecord.errorMessage = 'Cluster snoozed until ' + snoozeUntilDate.toISOString();
-          skippedCount += 1;
-          executions.push(execRecord);
-          continue;
-        }
-        if (activeBlackout) {
-          execRecord.status = 'skipped';
-          execRecord.errorMessage = 'Active blackout window' + (activeBlackout.reason ? ': ' + activeBlackout.reason : '');
-          skippedCount += 1;
-          executions.push(execRecord);
-          continue;
-        }
-
-        // Guardrails
-        if (!isDedicatedCluster(cluster)) {
-          execRecord.status = 'skipped';
-          execRecord.errorMessage = 'Shared/Free/Flex cluster not supported for dedicated mutations';
-          skippedCount += 1;
-          executions.push(execRecord);
-          continue;
-        }
-        if (cluster.stateName && cluster.stateName !== 'IDLE') {
-          execRecord.status = 'skipped';
-          execRecord.errorMessage = 'Cluster state is ' + cluster.stateName + ' (expected IDLE)';
-          skippedCount += 1;
-          executions.push(execRecord);
-          continue;
-        }
-        if (cluster.paused && rule.action.type !== 'resume' && rule.action.type !== 'pause') {
-          execRecord.status = 'skipped';
-          execRecord.errorMessage = 'Cluster is paused; resume cluster before scaling or patching';
-          skippedCount += 1;
-          executions.push(execRecord);
-          continue;
-        }
-
-        const policy = validateActionAgainstPolicy(rule.action, config, cluster, parsed.bounds);
-        if (!policy.allowed) {
-          execRecord.status = 'skipped';
-          execRecord.errorMessage = 'Blocked by security policy: ' + policy.reason;
-          skippedCount += 1;
-          executions.push(execRecord);
-          continue;
-        }
-
-        // Dedicated Atlas Search node scaling (separate Atlas endpoint)
-        if (isSearchScaleAction(rule.action) && typeof api.getSearchDeployment === 'function' && typeof api.patchSearchDeployment === 'function') {
-          let searchDeployment = null;
-          try {
-            searchDeployment = await api.getSearchDeployment(proj.id, cluster.name);
-          } catch (sErr) {
-            execRecord.status = 'error';
-            execRecord.errorMessage = 'Failed to fetch search deployment: ' + sErr.message;
-            errorCount += 1;
-            executions.push(execRecord);
-            continue;
-          }
-          const searchBuilt = buildSearchDeploymentPatch(searchDeployment, rule.action);
-          execRecord.actionSummary = searchBuilt.summary;
-          execRecord.patchPayload = redactSecrets(searchBuilt.patch);
-          execRecord.diff = redactSecrets(searchBuilt.diff);
-          if (searchBuilt.isNoOp) {
-            execRecord.status = 'skipped';
-            execRecord.errorMessage = 'No-op: search deployment already in desired state';
-            skippedCount += 1;
-            executions.push(execRecord);
-            continue;
-          }
-          if (effectiveDryRun) {
-            execRecord.status = 'dry_run';
-            dryRunCount += 1;
-            executions.push(execRecord);
-            continue;
-          }
-          try {
-            let activeAction = rule.action;
-            let activeBuilt = searchBuilt;
-            const searchDir = rule.action.searchTierDelta ? (rule.action.searchTierDelta > 0 ? 1 : -1) : 1;
-            const fallbackAttempts = [];
-            for (let attempt = 0; attempt < 10; attempt++) {
-              try {
-                await api.patchSearchDeployment(proj.id, cluster.name, activeBuilt.patch);
-                execRecord.actionSummary = activeBuilt.summary;
-                execRecord.patchPayload = redactSecrets(activeBuilt.patch);
-                execRecord.diff = redactSecrets(activeBuilt.diff);
-                if (fallbackAttempts.length > 0) execRecord.fallbackAttempts = fallbackAttempts;
-                execRecord.status = 'applied';
-                actionsApplied += 1;
-                newLockKeys.push(lockKey);
-                lockSet[lockKey] = true;
-                break;
-              } catch (err) {
-                const errKind = classifyTierPatchError(err.message);
-                const stepDir = getFallbackStepDirection(searchDir, errKind);
-                if (!stepDir) {
-                  if (fallbackAttempts.length > 0) execRecord.fallbackAttempts = fallbackAttempts;
-                  throw err;
-                }
-                fallbackAttempts.push({ summary: activeBuilt.summary, reason: errKind, error: err.message });
-                const nextAction = stepActionForFallback(activeAction, stepDir);
-                if (searchDir < 0 && activeAction.searchTierDelta && nextAction.searchTierDelta === 0) {
-                  execRecord.fallbackAttempts = fallbackAttempts;
-                  throw new Error(err.message + ' (no lower search tier with capacity available)');
-                }
-                const nextBuilt = buildSearchDeploymentPatch(searchDeployment, nextAction);
-                if (nextBuilt.isNoOp || JSON.stringify(nextBuilt.patch) === JSON.stringify(activeBuilt.patch)) {
-                  execRecord.fallbackAttempts = fallbackAttempts;
-                  throw new Error(err.message + ' (no further search tier available on ladder)');
-                }
-                activeAction = nextAction;
-                activeBuilt = nextBuilt;
-              }
-            }
-          } catch (err) {
-            execRecord.status = 'error';
-            execRecord.errorMessage = err.message;
-            errorCount += 1;
-          }
-          executions.push(execRecord);
-          continue;
-        }
-
-        const built = buildClusterPatch(cluster, rule.action);
-        execRecord.actionSummary = built.summary;
-        execRecord.patchPayload = redactSecrets(built.patch);
-        execRecord.diff = redactSecrets(built.diff);
-
-        if (built.isNoOp) {
-          execRecord.status = 'skipped';
-          execRecord.errorMessage = 'No-op: cluster already in desired state';
-          skippedCount += 1;
-          executions.push(execRecord);
-          continue;
-        }
-
-        if (effectiveDryRun) {
-          execRecord.status = 'dry_run';
-          dryRunCount += 1;
-          executions.push(execRecord);
-          continue;
-        }
-
-        try {
-          let activeAction = rule.action;
-          let activeBuilt = built;
-          const scaleDirection = getScaleDirection(rule.action, cluster);
-          const fallbackAttempts = [];
-          const maxAttempts = 15;
-
-          for (let attempt = 0; attempt < maxAttempts; attempt++) {
-            try {
-              await api.patchCluster(proj.id, cluster.name, activeBuilt.patch);
-              execRecord.actionSummary = activeBuilt.summary;
-              execRecord.patchPayload = redactSecrets(activeBuilt.patch);
-              execRecord.diff = redactSecrets(activeBuilt.diff);
-              if (fallbackAttempts.length > 0) execRecord.fallbackAttempts = fallbackAttempts;
-              execRecord.status = 'applied';
-              actionsApplied += 1;
-              newLockKeys.push(lockKey);
-              lockSet[lockKey] = true;
-              break;
-            } catch (err) {
-              const errKind = classifyTierPatchError(err.message);
-              const stepDir = getFallbackStepDirection(scaleDirection, errKind);
-              if (!stepDir) {
-                if (fallbackAttempts.length > 0) execRecord.fallbackAttempts = fallbackAttempts;
-                throw err;
-              }
-              fallbackAttempts.push({
-                summary: activeBuilt.summary,
-                reason: errKind,
-                error: err.message
-              });
-              const nextAction = stepActionForFallback(activeAction, stepDir);
-              // On scale-down capacity fallback, stop if we've stepped all the way back to 0 (no-op)
-              if (scaleDirection < 0 && ((activeAction.tierDelta && nextAction.tierDelta === 0) || (activeAction.analyticsTierDelta && nextAction.analyticsTierDelta === 0))) {
-                execRecord.fallbackAttempts = fallbackAttempts;
-                throw new Error(err.message + ' (no lower tier with capacity available)');
-              }
-              const nextPolicy = validateActionAgainstPolicy(nextAction, config, cluster, parsed.bounds);
-              if (!nextPolicy.allowed) {
-                execRecord.fallbackAttempts = fallbackAttempts;
-                throw new Error(err.message + ' (fallback stopped by policy: ' + nextPolicy.reason + ')');
-              }
-              const nextBuilt = buildClusterPatch(cluster, nextAction);
-              if (nextBuilt.isNoOp || JSON.stringify(nextBuilt.patch) === JSON.stringify(activeBuilt.patch)) {
-                execRecord.fallbackAttempts = fallbackAttempts;
-                throw new Error(err.message + ' (no further tier available on ladder)');
-              }
-              activeAction = nextAction;
-              activeBuilt = nextBuilt;
-            }
-          }
-        } catch (err) {
-          execRecord.status = 'error';
-          execRecord.errorMessage = err.message;
-          errorCount += 1;
-        }
-        executions.push(execRecord);
-      }
-    }
-  }
-
-  const finishedAt = new Date();
-  const runSummary = {
-    runId: runId,
-    startedAt: startedAt,
-    finishedAt: finishedAt,
-    windowStart: win.windowStart,
-    windowEnd: win.windowEnd,
-    bucketKey: win.bucketKey,
-    dryRun: Boolean(config.dryRun),
-    clustersScanned: clustersScanned,
-    actionsApplied: actionsApplied,
-    dryRunCount: dryRunCount,
-    skippedCount: skippedCount,
-    warningCount: warnings.length,
-    errorCount: errorCount
-  };
-
-  if (shouldCollectDigest) {
-    digestEvents.sort(function (a, b) { return a.scheduledUtcMs - b.scheduledUtcMs; });
-    try {
-      const digestRes = await sendDailyDigestNotification({
-        webhookUrl: opts.webhookUrl,
-        webhookChannel: config.webhookChannel,
-        timezone: digestTarget.timezone,
-        dateKey: digestTarget.dateKey,
-        events: digestEvents,
-        http: opts.http
-      });
-      if (digestRes && digestRes.sent) {
-        newLockKeys.push(digestTarget.lockKey);
-      }
-    } catch (e) {
-      warnings.push('Daily digest notification failed: ' + e.message);
-    }
-  }
-
-  if (stateStore) {
-    await stateStore.recordLockKeys(newLockKeys, win.bucketKey);
-    await stateStore.insertExecutions(executions);
-    await stateStore.insertRun(runSummary);
-  }
-
-  if (opts.webhookUrl) {
-    try {
-      await sendWebhookNotification({
-        webhookUrl: opts.webhookUrl,
-        webhookMode: config.webhookMode,
-        webhookChannel: config.webhookChannel,
-        summary: runSummary,
-        executions: executions,
-        http: opts.http
-      });
-    } catch (e) {
-      warnings.push('Webhook notification failed: ' + e.message);
-    }
-  }
-
-  return Object.assign({}, runSummary, { warnings: warnings });
-}
-
-async function previewUpcomingEvents(opts) {
-  const config = mergeDefaults(opts.config);
-  const presets = opts.presets || {};
-  const api = opts.api;
-  const now = opts.now || new Date();
-  const days = Math.min(Math.max(opts.days || 7, 1), 90);
-  const outputTz = opts.outputTimezone || 'UTC';
-  const includeDiff = opts.includeDiff !== false;
-  const filterProjectIds = Array.isArray(opts.projectIds) && opts.projectIds.length > 0 ? opts.projectIds : null;
-  const filterClusterNames = Array.isArray(opts.clusterNames) && opts.clusterNames.length > 0 ? opts.clusterNames : null;
-
-  const projects = await api.listProjects();
-  let clustersScanned = 0;
-  let clustersWithSchedules = 0;
-  const allEvents = [];
-  const allWarnings = [];
-
-  for (let p = 0; p < projects.length; p++) {
-    const proj = projects[p];
-    if (!shouldIncludeProject(proj.id, config)) continue;
-    if (filterProjectIds && filterProjectIds.indexOf(proj.id) === -1) continue;
-
-    const clusters = await api.listClusters(proj.id);
-    for (let c = 0; c < clusters.length; c++) {
-      const cluster = clusters[c];
-      if (!shouldIncludeCluster(cluster.name, config)) continue;
-      if (filterClusterNames && filterClusterNames.indexOf(cluster.name) === -1) continue;
-      clustersScanned += 1;
-
-      const parsed = parseClusterTags(cluster.tags, presets);
-      for (let w = 0; w < parsed.warnings.length; w++) {
-        allWarnings.push({ project: proj.name, cluster: cluster.name, message: parsed.warnings[w] });
-      }
-      if (!parsed.enabled || parsed.rules.length === 0) continue;
-      clustersWithSchedules += 1;
-
-      const snoozeUntilDate = resolveSnoozeUntilDate(parsed);
-      const upcoming = generateUpcomingEvents(parsed.rules, now, days, parsed.timezone);
-      for (let u = 0; u < upcoming.length; u++) {
-        const ev = upcoming[u];
-        const built = buildClusterPatch(cluster, ev.rule.action);
-        const policy = validateActionAgainstPolicy(ev.rule.action, config, cluster, parsed.bounds);
-        const evWarnings = [];
-
-        if (!policy.allowed) evWarnings.push('Security policy would block: ' + policy.reason);
-        if (snoozeUntilDate && ev.timestampUtc.getTime() < snoozeUntilDate.getTime()) {
-          evWarnings.push('Cluster snoozed until ' + snoozeUntilDate.toISOString());
-        }
-        const bw = findActiveBlackout(ev.timestampUtc, config);
-        if (bw) {
-          evWarnings.push('Falls inside blackout window' + (bw.reason ? ': ' + bw.reason : ''));
-        }
-        if (!isDedicatedCluster(cluster)) evWarnings.push('Shared/Free/Flex cluster cannot be mutated');
-        if (cluster.paused && ev.rule.action.type !== 'resume' && ev.rule.action.type !== 'pause') {
-          evWarnings.push('Cluster is currently paused; ensure a resume runs before this event');
-        }
-
-        const entry = {
-          timestampUtc: ev.timestampUtc.toISOString(),
-          timestampLocal: formatLocalTimestamp(ev.timestampUtc, outputTz),
-          projectId: proj.id,
-          projectName: proj.name,
-          clusterName: cluster.name,
-          ruleName: ev.rule.name,
-          source: ev.rule.source,
-          scheduleType: ev.scheduleType,
-          actionSummary: built.summary,
-          isCurrentlyNoOp: built.isNoOp,
-          warnings: evWarnings
-        };
-        if (includeDiff) {
-          entry.diff = redactSecrets(built.diff);
-        }
-        allEvents.push(entry);
-      }
-    }
-  }
-
-  allEvents.sort(function (a, b) {
-    return a.timestampUtc < b.timestampUtc ? -1 : (a.timestampUtc > b.timestampUtc ? 1 : 0);
-  });
-
-  return {
-    summary: {
-      generatedAt: now.toISOString(),
-      windowStart: now.toISOString(),
-      windowEnd: new Date(now.getTime() + days * 86400000).toISOString(),
-      days: days,
-      clustersScanned: clustersScanned,
-      clustersWithSchedules: clustersWithSchedules,
-      upcomingEventsCount: allEvents.length,
-      warningCount: allWarnings.length
-    },
-    events: allEvents,
-    warnings: allWarnings
-  };
-}
-
-async function getAuditHistory(opts) {
-  return opts.stateStore.queryAuditHistory(opts || {});
-}
-
-module.exports = {
-  runScheduler: runScheduler,
-  previewUpcomingEvents: previewUpcomingEvents,
-  getAuditHistory: getAuditHistory
+if (!config || config.dailyDigestEnabled === false) return null;
+const tz = config.defaultTimezone || 'UTC';
+const hour = typeof config.dailyDigestHour === 'number' ? config.dailyDigestHour : 9;
+const local = utcToLocalParts(win.windowStart, tz);
+const targetUtc = localToUtcDate(
+{ year: local.year, month: local.month, day: local.day, hour: hour, minute: 0 },
+tz
+);
+if (!targetUtc) return null;
+const tMs = targetUtc.getTime();
+if (tMs >= win.windowStart.getTime() && tMs < win.windowEnd.getTime()) {
+const pad2 = function (n) { return n < 10 ? '0' + n : String(n); };
+const dateKey = local.year + '-' + pad2(local.month) + '-' + pad2(local.day);
+return {
+dateKey: dateKey,
+timezone: tz,
+lockKey: 'daily_digest:' + dateKey
 };
-
+}
+return null;
+}
+function shouldIncludeProject(projectId, config) {
+if (Array.isArray(config.excludedProjectIds) && config.excludedProjectIds.indexOf(projectId) !== -1) {
+return false;
+}
+if (Array.isArray(config.includedProjectIds) && config.includedProjectIds.length > 0) {
+return config.includedProjectIds.indexOf(projectId) !== -1;
+}
+return true;
+}
+function shouldIncludeCluster(clusterName, config) {
+if (Array.isArray(config.excludedClusterNames) && config.excludedClusterNames.indexOf(clusterName) !== -1) {
+return false;
+}
+return true;
+}
+function resolveSnoozeUntilDate(parsed) {
+if (!parsed || !parsed.snoozeUntil) return null;
+const s = parsed.snoozeUntil;
+return localToUtcDate(
+{ year: s.year, month: s.month, day: s.day, hour: s.hour, minute: s.minute },
+s.timezone || parsed.timezone || 'UTC'
+);
+}
+function findActiveBlackout(nowDate, config) {
+const list = (config && Array.isArray(config.blackoutWindows)) ? config.blackoutWindows : [];
+const t = nowDate.getTime();
+for (let i = 0; i < list.length; i++) {
+const bw = list[i];
+if (!bw || !bw.start || !bw.end) continue;
+const startMs = new Date(bw.start).getTime();
+const endMs = new Date(bw.end).getTime();
+if (!isNaN(startMs) && !isNaN(endMs) && t >= startMs && t < endMs) {
+return bw;
+}
+}
+return null;
+}
+function isSearchScaleAction(action) {
+return Boolean(action && action.type === 'scale' && (action.searchInstanceSize || action.searchTierDelta || action.searchNodes !== undefined));
+}
+function findExpiredOnceTagKeys(parsed, windowStart) {
+const expired = [];
+const startMs = windowStart.getTime();
+for (let i = 0; i < parsed.rules.length; i++) {
+const r = parsed.rules[i];
+if (!r.tagKey || r.isPreset || !r.schedule || r.schedule.type !== 'ONCE') continue;
+const s = r.schedule;
+const targetUtc = localToUtcDate(
+{ year: s.year, month: s.month, day: s.day, hour: s.hour, minute: s.minute },
+s.timezone || parsed.timezone || 'UTC'
+);
+if (targetUtc && targetUtc.getTime() < startMs) {
+expired.push(r.tagKey);
+}
+}
+return expired;
+}
+function classifyTierPatchError(msg) {
+const s = String(msg || '');
+if (/out_of_capacity|insufficient[_\s]capacity|\bcapacity\b|no[_\s]available[_\s]hosts/i.test(s)) {
+return 'capacity';
+}
+if (/instance[_\s]?size|invalid[_\s]tier|not[_\s]available[_\s]in|unsupported[_\s]in[_\s]region|invalid_enum_value/i.test(s)) {
+return 'invalid_tier';
+}
+return 'other';
+}
+function getScaleDirection(action, cluster) {
+if (!action || action.type !== 'scale') return 0;
+if (action.tierDelta) return action.tierDelta > 0 ? 1 : -1;
+if (action.analyticsTierDelta) return action.analyticsTierDelta > 0 ? 1 : -1;
+const specs = (cluster && cluster.replicationSpecs) || [];
+for (let s = 0; s < specs.length; s++) {
+const rcs = specs[s].regionConfigs || [];
+for (let r = 0; r < rcs.length; r++) {
+const rc = rcs[r];
+if (action.regionName && rc.regionName !== action.regionName) continue;
+if (action.instanceSize && rc.electableSpecs && rc.electableSpecs.instanceSize) {
+const cur = rc.electableSpecs.instanceSize;
+if (cur !== action.instanceSize) {
+const up = stepInstanceTier(cur, 1);
+let probe = cur;
+for (let k = 1; k <= 20; k++) {
+const next = stepInstanceTier(cur, k);
+if (next === action.instanceSize) return 1;
+if (next === probe) break;
+probe = next;
+}
+return up ? -1 : 0;
+}
+}
+if (action.analyticsInstanceSize && rc.analyticsSpecs && (rc.analyticsSpecs.nodeCount || 0) > 0 && rc.analyticsSpecs.instanceSize) {
+const cur = rc.analyticsSpecs.instanceSize;
+if (cur !== action.analyticsInstanceSize) {
+let probe = cur;
+for (let k = 1; k <= 20; k++) {
+const next = stepInstanceTier(cur, k);
+if (next === action.analyticsInstanceSize) return 1;
+if (next === probe) break;
+probe = next;
+}
+return -1;
+}
+}
+}
+}
+return 0;
+}
+function stepActionForFallback(action, step) {
+const next = Object.assign({}, action);
+if (next.tierDelta) {
+next.tierDelta += step;
+} else if (next.instanceSize) {
+const stepped = stepInstanceTier(next.instanceSize, step);
+if (stepped) next.instanceSize = stepped;
+}
+if (next.analyticsTierDelta) {
+next.analyticsTierDelta += step;
+} else if (next.analyticsInstanceSize) {
+const stepped = stepInstanceTier(next.analyticsInstanceSize, step);
+if (stepped) next.analyticsInstanceSize = stepped;
+}
+if (next.searchTierDelta) {
+next.searchTierDelta += step;
+} else if (next.searchInstanceSize) {
+const stepped = stepSearchTier(next.searchInstanceSize, step);
+if (stepped) next.searchInstanceSize = stepped;
+}
+return next;
+}
+function getFallbackStepDirection(scaleDirection, errorKind) {
+if (!scaleDirection) return 0;
+if (scaleDirection > 0 && (errorKind === 'capacity' || errorKind === 'invalid_tier')) {
+return 1; // Scale up: step to next higher tier on capacity or invalid tier
+}
+if (scaleDirection < 0 && errorKind === 'invalid_tier') {
+return -1; // Scale down: step to next lower tier on invalid region tier
+}
+if (scaleDirection < 0 && errorKind === 'capacity') {
+return 1; // Scale down: step back up 1 tier toward starting tier (save partial cost, never go lower)
+}
+return 0;
+}
+async function runScheduler(opts) {
+const config = mergeDefaults(opts.config);
+if (opts.dryRunOverride !== undefined) {
+config.dryRun = Boolean(opts.dryRunOverride);
+}
+const presets = opts.presets || {};
+const api = opts.api;
+const stateStore = opts.stateStore;
+const now = opts.now || new Date();
+const startedAt = new Date();
+const runId = 'run_' + startedAt.getTime() + '_' + Math.floor(Math.random() * 10000);
+const win = getEvaluationWindow(now, config.windowMinutes);
+const deadlineMs = startedAt.getTime() + (config.maxRuntimeSeconds || 240) * 1000;
+if (stateStore && typeof stateStore.ensureIndexes === 'function') {
+await stateStore.ensureIndexes();
+}
+const existingLocks = stateStore ? await stateStore.getExistingLockKeys(win.bucketKey) : [];
+const lockSet = {};
+for (let i = 0; i < existingLocks.length; i++) lockSet[existingLocks[i]] = true;
+const digestTarget =
+opts.webhookUrl && config.webhookMode !== 'off' ? getDailyDigestTarget(win, config) : null;
+const shouldCollectDigest = Boolean(digestTarget && !lockSet[digestTarget.lockKey]);
+const digestEvents = [];
+const projects = await api.listProjects();
+const executions = [];
+const newLockKeys = [];
+const warnings = [];
+let clustersScanned = 0;
+let actionsApplied = 0;
+let dryRunCount = 0;
+let skippedCount = 0;
+let errorCount = 0;
+for (let p = 0; p < projects.length; p++) {
+if (Date.now() > deadlineMs) {
+warnings.push('Soft runtime deadline reached; remaining projects deferred');
+break;
+}
+const proj = projects[p];
+if (!shouldIncludeProject(proj.id, config)) continue;
+let clusters = [];
+try {
+clusters = await api.listClusters(proj.id);
+} catch (err) {
+errorCount += 1;
+warnings.push('Failed to list clusters for project ' + proj.name + ' (' + proj.id + '): ' + err.message);
+continue;
+}
+for (let c = 0; c < clusters.length; c++) {
+const cluster = clusters[c];
+if (!shouldIncludeCluster(cluster.name, config)) continue;
+clustersScanned += 1;
+const parsed = parseClusterTags(cluster.tags, presets);
+for (let w = 0; w < parsed.warnings.length; w++) {
+warnings.push(proj.name + '/' + cluster.name + ': ' + parsed.warnings[w]);
+}
+if (!parsed.enabled || parsed.rules.length === 0) continue;
+if (shouldCollectDigest && isDedicatedCluster(cluster)) {
+const upcoming = generateUpcomingEvents(
+parsed.rules,
+win.windowStart,
+1,
+parsed.timezone || config.defaultTimezone || 'UTC'
+);
+for (let u = 0; u < upcoming.length; u++) {
+const ev = upcoming[u];
+const built = isSearchScaleAction(ev.rule.action)
+? { summary: 'Scale Atlas Search deployment' }
+: buildClusterPatch(cluster, ev.rule.action, presets);
+digestEvents.push({
+scheduledUtcMs: ev.timestampUtc.getTime(),
+scheduledLocal: formatLocalTimestamp(ev.timestampUtc, digestTarget.timezone),
+projectName: proj.name,
+clusterName: cluster.name,
+ruleName: ev.rule.name,
+actionSummary: built.summary || ev.rule.action.type
+});
+}
+}
+const effectiveDryRun = parsed.dryRun !== null ? parsed.dryRun : Boolean(config.dryRun);
+if (config.autoCleanupOneTimeTags && !effectiveDryRun && (!cluster.stateName || cluster.stateName === 'IDLE')) {
+const expiredKeys = findExpiredOnceTagKeys(parsed, win.windowStart);
+if (expiredKeys.length > 0) {
+const remainingTags = (cluster.tags || []).filter(function (t) {
+return expiredKeys.indexOf(String(t.key || '').trim()) === -1;
+});
+try {
+await api.patchCluster(proj.id, cluster.name, { tags: remainingTags });
+cluster.tags = remainingTags;
+} catch (cleanErr) {
+warnings.push(proj.name + '/' + cluster.name + ': failed to clean expired ONCE tags: ' + cleanErr.message);
+}
+}
+}
+const matched = evaluateRulesForWindow(parsed.rules, win, parsed.timezone);
+if (matched.length === 0) continue;
+const snoozeUntilDate = resolveSnoozeUntilDate(parsed);
+const activeBlackout = findActiveBlackout(now, config);
+const resolved = resolveConflicts(matched);
+for (let r = 0; r < resolved.length; r++) {
+const rule = resolved[r];
+const lockKey = proj.id + ':' + cluster.name + ':' + rule.name + ':' + win.bucketKey;
+if (lockSet[lockKey]) {
+skippedCount += 1;
+continue;
+}
+const execRecord = {
+runId: runId,
+timestamp: new Date(),
+bucketKey: win.bucketKey,
+projectId: proj.id,
+projectName: proj.name,
+clusterName: cluster.name,
+ruleName: rule.name,
+source: rule.source,
+scheduleType: rule.schedule.type === 'ONCE' ? 'one-time' : 'recurring',
+status: 'skipped'
+};
+if (snoozeUntilDate && now.getTime() < snoozeUntilDate.getTime()) {
+execRecord.status = 'skipped';
+execRecord.errorMessage = 'Cluster snoozed until ' + snoozeUntilDate.toISOString();
+skippedCount += 1;
+executions.push(execRecord);
+continue;
+}
+if (activeBlackout) {
+execRecord.status = 'skipped';
+execRecord.errorMessage = 'Active blackout window' + (activeBlackout.reason ? ': ' + activeBlackout.reason : '');
+skippedCount += 1;
+executions.push(execRecord);
+continue;
+}
+if (!isDedicatedCluster(cluster)) {
+execRecord.status = 'skipped';
+execRecord.errorMessage = 'Shared/Free/Flex cluster not supported for dedicated mutations';
+skippedCount += 1;
+executions.push(execRecord);
+continue;
+}
+if (cluster.stateName && cluster.stateName !== 'IDLE') {
+execRecord.status = 'skipped';
+execRecord.errorMessage = 'Cluster state is ' + cluster.stateName + ' (expected IDLE)';
+skippedCount += 1;
+executions.push(execRecord);
+continue;
+}
+if (cluster.paused && rule.action.type !== 'resume' && rule.action.type !== 'pause') {
+execRecord.status = 'skipped';
+execRecord.errorMessage = 'Cluster is paused; resume cluster before scaling or patching';
+skippedCount += 1;
+executions.push(execRecord);
+continue;
+}
+const policy = validateActionAgainstPolicy(rule.action, config, cluster, parsed.bounds);
+if (!policy.allowed) {
+execRecord.status = 'skipped';
+execRecord.errorMessage = 'Blocked by security policy: ' + policy.reason;
+skippedCount += 1;
+executions.push(execRecord);
+continue;
+}
+if (isSearchScaleAction(rule.action) && typeof api.getSearchDeployment === 'function' && typeof api.patchSearchDeployment === 'function') {
+let searchDeployment = null;
+try {
+searchDeployment = await api.getSearchDeployment(proj.id, cluster.name);
+} catch (sErr) {
+execRecord.status = 'error';
+execRecord.errorMessage = 'Failed to fetch search deployment: ' + sErr.message;
+errorCount += 1;
+executions.push(execRecord);
+continue;
+}
+const searchBuilt = buildSearchDeploymentPatch(searchDeployment, rule.action);
+execRecord.actionSummary = searchBuilt.summary;
+execRecord.patchPayload = redactSecrets(searchBuilt.patch);
+execRecord.diff = redactSecrets(searchBuilt.diff);
+if (searchBuilt.isNoOp) {
+execRecord.status = 'skipped';
+execRecord.errorMessage = 'No-op: search deployment already in desired state';
+skippedCount += 1;
+executions.push(execRecord);
+continue;
+}
+if (effectiveDryRun) {
+execRecord.status = 'dry_run';
+dryRunCount += 1;
+executions.push(execRecord);
+continue;
+}
+try {
+let activeAction = rule.action;
+let activeBuilt = searchBuilt;
+const searchDir = rule.action.searchTierDelta ? (rule.action.searchTierDelta > 0 ? 1 : -1) : 1;
+const fallbackAttempts = [];
+for (let attempt = 0; attempt < 10; attempt++) {
+try {
+await api.patchSearchDeployment(proj.id, cluster.name, activeBuilt.patch);
+execRecord.actionSummary = activeBuilt.summary;
+execRecord.patchPayload = redactSecrets(activeBuilt.patch);
+execRecord.diff = redactSecrets(activeBuilt.diff);
+if (fallbackAttempts.length > 0) execRecord.fallbackAttempts = fallbackAttempts;
+execRecord.status = 'applied';
+actionsApplied += 1;
+newLockKeys.push(lockKey);
+lockSet[lockKey] = true;
+break;
+} catch (err) {
+const errKind = classifyTierPatchError(err.message);
+const stepDir = getFallbackStepDirection(searchDir, errKind);
+if (!stepDir) {
+if (fallbackAttempts.length > 0) execRecord.fallbackAttempts = fallbackAttempts;
+throw err;
+}
+fallbackAttempts.push({ summary: activeBuilt.summary, reason: errKind, error: err.message });
+const nextAction = stepActionForFallback(activeAction, stepDir);
+if (searchDir < 0 && activeAction.searchTierDelta && nextAction.searchTierDelta === 0) {
+execRecord.fallbackAttempts = fallbackAttempts;
+throw new Error(err.message + ' (no lower search tier with capacity available)');
+}
+const nextBuilt = buildSearchDeploymentPatch(searchDeployment, nextAction);
+if (nextBuilt.isNoOp || JSON.stringify(nextBuilt.patch) === JSON.stringify(activeBuilt.patch)) {
+execRecord.fallbackAttempts = fallbackAttempts;
+throw new Error(err.message + ' (no further search tier available on ladder)');
+}
+activeAction = nextAction;
+activeBuilt = nextBuilt;
+}
+}
+} catch (err) {
+execRecord.status = 'error';
+execRecord.errorMessage = err.message;
+errorCount += 1;
+}
+executions.push(execRecord);
+continue;
+}
+const built = buildClusterPatch(cluster, rule.action);
+execRecord.actionSummary = built.summary;
+execRecord.patchPayload = redactSecrets(built.patch);
+execRecord.diff = redactSecrets(built.diff);
+if (built.isNoOp) {
+execRecord.status = 'skipped';
+execRecord.errorMessage = 'No-op: cluster already in desired state';
+skippedCount += 1;
+executions.push(execRecord);
+continue;
+}
+if (effectiveDryRun) {
+execRecord.status = 'dry_run';
+dryRunCount += 1;
+executions.push(execRecord);
+continue;
+}
+try {
+let activeAction = rule.action;
+let activeBuilt = built;
+const scaleDirection = getScaleDirection(rule.action, cluster);
+const fallbackAttempts = [];
+const maxAttempts = 15;
+for (let attempt = 0; attempt < maxAttempts; attempt++) {
+try {
+await api.patchCluster(proj.id, cluster.name, activeBuilt.patch);
+execRecord.actionSummary = activeBuilt.summary;
+execRecord.patchPayload = redactSecrets(activeBuilt.patch);
+execRecord.diff = redactSecrets(activeBuilt.diff);
+if (fallbackAttempts.length > 0) execRecord.fallbackAttempts = fallbackAttempts;
+execRecord.status = 'applied';
+actionsApplied += 1;
+newLockKeys.push(lockKey);
+lockSet[lockKey] = true;
+break;
+} catch (err) {
+const errKind = classifyTierPatchError(err.message);
+const stepDir = getFallbackStepDirection(scaleDirection, errKind);
+if (!stepDir) {
+if (fallbackAttempts.length > 0) execRecord.fallbackAttempts = fallbackAttempts;
+throw err;
+}
+fallbackAttempts.push({
+summary: activeBuilt.summary,
+reason: errKind,
+error: err.message
+});
+const nextAction = stepActionForFallback(activeAction, stepDir);
+if (scaleDirection < 0 && ((activeAction.tierDelta && nextAction.tierDelta === 0) || (activeAction.analyticsTierDelta && nextAction.analyticsTierDelta === 0))) {
+execRecord.fallbackAttempts = fallbackAttempts;
+throw new Error(err.message + ' (no lower tier with capacity available)');
+}
+const nextPolicy = validateActionAgainstPolicy(nextAction, config, cluster, parsed.bounds);
+if (!nextPolicy.allowed) {
+execRecord.fallbackAttempts = fallbackAttempts;
+throw new Error(err.message + ' (fallback stopped by policy: ' + nextPolicy.reason + ')');
+}
+const nextBuilt = buildClusterPatch(cluster, nextAction);
+if (nextBuilt.isNoOp || JSON.stringify(nextBuilt.patch) === JSON.stringify(activeBuilt.patch)) {
+execRecord.fallbackAttempts = fallbackAttempts;
+throw new Error(err.message + ' (no further tier available on ladder)');
+}
+activeAction = nextAction;
+activeBuilt = nextBuilt;
+}
+}
+} catch (err) {
+execRecord.status = 'error';
+execRecord.errorMessage = err.message;
+errorCount += 1;
+}
+executions.push(execRecord);
+}
+}
+}
+const finishedAt = new Date();
+const runSummary = {
+runId: runId,
+startedAt: startedAt,
+finishedAt: finishedAt,
+windowStart: win.windowStart,
+windowEnd: win.windowEnd,
+bucketKey: win.bucketKey,
+dryRun: Boolean(config.dryRun),
+clustersScanned: clustersScanned,
+actionsApplied: actionsApplied,
+dryRunCount: dryRunCount,
+skippedCount: skippedCount,
+warningCount: warnings.length,
+errorCount: errorCount
+};
+if (shouldCollectDigest) {
+digestEvents.sort(function (a, b) { return a.scheduledUtcMs - b.scheduledUtcMs; });
+try {
+const digestRes = await sendDailyDigestNotification({
+webhookUrl: opts.webhookUrl,
+webhookChannel: config.webhookChannel,
+timezone: digestTarget.timezone,
+dateKey: digestTarget.dateKey,
+events: digestEvents,
+http: opts.http
+});
+if (digestRes && digestRes.sent) {
+newLockKeys.push(digestTarget.lockKey);
+}
+} catch (e) {
+warnings.push('Daily digest notification failed: ' + e.message);
+}
+}
+if (stateStore) {
+await stateStore.recordLockKeys(newLockKeys, win.bucketKey);
+await stateStore.insertExecutions(executions);
+await stateStore.insertRun(runSummary);
+}
+if (opts.webhookUrl) {
+try {
+await sendWebhookNotification({
+webhookUrl: opts.webhookUrl,
+webhookMode: config.webhookMode,
+webhookChannel: config.webhookChannel,
+summary: runSummary,
+executions: executions,
+http: opts.http
+});
+} catch (e) {
+warnings.push('Webhook notification failed: ' + e.message);
+}
+}
+return Object.assign({}, runSummary, { warnings: warnings });
+}
+async function previewUpcomingEvents(opts) {
+const config = mergeDefaults(opts.config);
+const presets = opts.presets || {};
+const api = opts.api;
+const now = opts.now || new Date();
+const days = Math.min(Math.max(opts.days || 7, 1), 90);
+const outputTz = opts.outputTimezone || 'UTC';
+const includeDiff = opts.includeDiff !== false;
+const filterProjectIds = Array.isArray(opts.projectIds) && opts.projectIds.length > 0 ? opts.projectIds : null;
+const filterClusterNames = Array.isArray(opts.clusterNames) && opts.clusterNames.length > 0 ? opts.clusterNames : null;
+const projects = await api.listProjects();
+let clustersScanned = 0;
+let clustersWithSchedules = 0;
+const allEvents = [];
+const allWarnings = [];
+for (let p = 0; p < projects.length; p++) {
+const proj = projects[p];
+if (!shouldIncludeProject(proj.id, config)) continue;
+if (filterProjectIds && filterProjectIds.indexOf(proj.id) === -1) continue;
+const clusters = await api.listClusters(proj.id);
+for (let c = 0; c < clusters.length; c++) {
+const cluster = clusters[c];
+if (!shouldIncludeCluster(cluster.name, config)) continue;
+if (filterClusterNames && filterClusterNames.indexOf(cluster.name) === -1) continue;
+clustersScanned += 1;
+const parsed = parseClusterTags(cluster.tags, presets);
+for (let w = 0; w < parsed.warnings.length; w++) {
+allWarnings.push({ project: proj.name, cluster: cluster.name, message: parsed.warnings[w] });
+}
+if (!parsed.enabled || parsed.rules.length === 0) continue;
+clustersWithSchedules += 1;
+const snoozeUntilDate = resolveSnoozeUntilDate(parsed);
+const upcoming = generateUpcomingEvents(parsed.rules, now, days, parsed.timezone);
+for (let u = 0; u < upcoming.length; u++) {
+const ev = upcoming[u];
+const built = buildClusterPatch(cluster, ev.rule.action);
+const policy = validateActionAgainstPolicy(ev.rule.action, config, cluster, parsed.bounds);
+const evWarnings = [];
+if (!policy.allowed) evWarnings.push('Security policy would block: ' + policy.reason);
+if (snoozeUntilDate && ev.timestampUtc.getTime() < snoozeUntilDate.getTime()) {
+evWarnings.push('Cluster snoozed until ' + snoozeUntilDate.toISOString());
+}
+const bw = findActiveBlackout(ev.timestampUtc, config);
+if (bw) {
+evWarnings.push('Falls inside blackout window' + (bw.reason ? ': ' + bw.reason : ''));
+}
+if (!isDedicatedCluster(cluster)) evWarnings.push('Shared/Free/Flex cluster cannot be mutated');
+if (cluster.paused && ev.rule.action.type !== 'resume' && ev.rule.action.type !== 'pause') {
+evWarnings.push('Cluster is currently paused; ensure a resume runs before this event');
+}
+const entry = {
+timestampUtc: ev.timestampUtc.toISOString(),
+timestampLocal: formatLocalTimestamp(ev.timestampUtc, outputTz),
+projectId: proj.id,
+projectName: proj.name,
+clusterName: cluster.name,
+ruleName: ev.rule.name,
+source: ev.rule.source,
+scheduleType: ev.scheduleType,
+actionSummary: built.summary,
+isCurrentlyNoOp: built.isNoOp,
+warnings: evWarnings
+};
+if (includeDiff) {
+entry.diff = redactSecrets(built.diff);
+}
+allEvents.push(entry);
+}
+}
+}
+allEvents.sort(function (a, b) {
+return a.timestampUtc < b.timestampUtc ? -1 : (a.timestampUtc > b.timestampUtc ? 1 : 0);
+});
+return {
+summary: {
+generatedAt: now.toISOString(),
+windowStart: now.toISOString(),
+windowEnd: new Date(now.getTime() + days * 86400000).toISOString(),
+days: days,
+clustersScanned: clustersScanned,
+clustersWithSchedules: clustersWithSchedules,
+upcomingEventsCount: allEvents.length,
+warningCount: allWarnings.length
+},
+events: allEvents,
+warnings: allWarnings
+};
+}
+async function getAuditHistory(opts) {
+return opts.stateStore.queryAuditHistory(opts || {});
+}
+module.exports = {
+runScheduler: runScheduler,
+previewUpcomingEvents: previewUpcomingEvents,
+getAuditHistory: getAuditHistory
+};
 } };
   
 function buildRuntime(context) {
