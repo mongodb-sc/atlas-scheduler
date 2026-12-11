@@ -13,13 +13,13 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 41 |
-| Passed | 11 |
+| Passed | 12 |
 | Partial Pass | 2 (`T10`, `T34`) |
 | Failed | 0 |
 | In progress | 0 |
 | Blocked / N/A | 0 |
-| Not started | 28 |
-| **Coverage** | **11 / 41 passed (27%), 2 partial (32% exercised)** |
+| Not started | 27 |
+| **Coverage** | **12 / 41 passed (29%), 2 partial (34% exercised)** |
 
 ---
 
@@ -41,7 +41,7 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T10` | P1 | 2 — Dry Run | Per-cluster `sched_dry_run` (`true`/`false`) & `sched_enabled = false` kill-switch | Partial Pass | `DAILY 23.00@scale M20` showed in preview; setting `sched_enabled = false` dropped `upcomingEventsCount` to 0; tag removed. Per-cluster `sched_dry_run` override deferred to live phase |
 | `T11` | P1 | 2 — Dry Run | `getAuditHistory` filters (`days`, `projectId`, `clusterName`, `status`) & M0 retention/locks | Pass | `getAuditHistory({ days: 1, clusterName: "test-m10", status: "dry_run" })` returned only the matching `dry_run` execution. 1.0.9 deployed (draft `6b1beecf95790ed3a60d502f`): dropped unsupported `createIndex`, locks use `_id = lockKey`, retention enforced in code via `pruneExpired`. Manual indexes removed so state matches a fresh install |
 | `T12` | P1 | 2 — Dry Run | Pure-JS Timezone & DST (`Asia_Kolkata`, `America_New_York`, `UTC+05.30`, `outputTimezone`) | Pass | `sched_tz = America_New_York` on `test-m10` gave `2026-12-12T04:00:00Z` (09:30 IST default; `2026-12-11T23:00:00-05:00` with `outputTimezone: "America_New_York"`). Restored `Asia_Kolkata`. DST covered by unit tests only |
-| `T13` | P2 | 3 — Grammar | All schedule types (`DAILY`, `MON-FRI`, `SAT+SUN`, `DOM`, `ONCE` + trailing TZ) in preview | In progress | Offline parse (no Atlas calls): `DAILY`, `MON-FRI`, `SAT+SUN`, `DOM`, and `ONCE` with `Asia_Kolkata` and `UTC+05.30` all parse correctly. Finding: `DAILY ... America_New_York` silently drops the timezone with no warning (only `ONCE` accepts a trailing TZ). Live preview still to run |
+| `T13` | P2 | 3 — Grammar | All schedule types (`DAILY`, `MON-FRI`, `SAT+SUN`, `DOM`, `ONCE` + trailing TZ) in preview | Pass | Live `previewUpcomingEvents({ days: 30 })` on 1.0.10 (`<action>@<schedule>` syntax): 62 events, 0 warnings — `DAILY` 23:00 IST, `MON-FRI` 08:00 IST, `SAT+SUN` 10:00 IST (`isCurrentlyNoOp: true`), `DOM 1` 2027-01-01 06:30 IST, `ONCE` 2026-12-20 09:00 IST. Temporary `sched_t13_*` tags removed |
 | `T14` | P2 | 3 — Grammar | Precedence: `ONCE` overrides recurring; inline tag overrides `sched_preset` | Not started | — |
 | `T15` | P2 | 3 — Grammar | Named profile presets (`sched_preset` referencing `SCHEDULER_PRESETS`) | Not started | — |
 | `T16` | P2 | 3 — Grammar | `sched_snooze_until` temporarily pauses scheduled mutations on a cluster | Not started | — |
