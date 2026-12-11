@@ -13,12 +13,12 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 41 |
-| Passed | 4 |
+| Passed | 3 |
 | Failed | 0 |
 | In progress | 0 |
 | Blocked / N/A | 0 |
 | Not started | 36 |
-| **Coverage** | **5 / 41 (12%)** (`T05` partial) |
+| **Coverage** | **3 / 41 (7%)** (`T04`–`T06` re-run pending) |
 
 ---
 
