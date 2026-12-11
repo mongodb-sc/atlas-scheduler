@@ -3,6 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { stdin as input, stdout as output } from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -19,6 +20,41 @@ const rootDir = path.resolve(__dirname, '..');
 const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
 
 const APP_SERVICES_V3 = 'https://services.cloud.mongodb.com/api/admin/v3.0';
+const ATLAS_V2 = 'https://cloud.mongodb.com/api/atlas/v2';
+const ACCEPT_V2 = 'application/vnd.atlas.2025-03-12+json';
+
+async function atlasV2DigestFetch(url, { method = 'GET', publicKey, privateKey }) {
+  const headers = { Accept: ACCEPT_V2, 'Content-Type': 'application/json' };
+  const r1 = await fetch(url, { method, headers });
+  if (r1.status !== 401) {
+    const data = await r1.json().catch(() => ({}));
+    if (!r1.ok) throw new Error(`Atlas v2 ${method} ${url} failed (${r1.status})`);
+    return data;
+  }
+  const wwwAuth = r1.headers.get('www-authenticate') || '';
+  const parseParam = (name) => {
+    const m = new RegExp(`${name}="([^"]+)"`).exec(wwwAuth);
+    return m ? m[1] : '';
+  };
+  const realm = parseParam('realm');
+  const nonce = parseParam('nonce');
+  const qop = parseParam('qop') || 'auth';
+  const nc = '00000001';
+  const cnonce = crypto.randomBytes(8).toString('hex');
+  const parsed = new URL(url);
+  const uri = parsed.pathname + parsed.search;
+  const md5 = (s) => crypto.createHash('md5').update(s).digest('hex');
+  const ha1 = md5(`${publicKey}:${realm}:${privateKey}`);
+  const ha2 = md5(`${method}:${uri}`);
+  const response = md5(`${ha1}:${nonce}:${nc}:${cnonce}:${qop}:${ha2}`);
+  const authHeader =
+    `Digest username="${publicKey}", realm="${realm}", nonce="${nonce}", uri="${uri}", ` +
+    `qop=${qop}, nc=${nc}, cnonce="${cnonce}", response="${response}"`;
+  const r2 = await fetch(url, { method, headers: { ...headers, Authorization: authHeader } });
+  const data = await r2.json().catch(() => ({}));
+  if (!r2.ok) throw new Error(`Atlas v2 ${method} ${url} failed (${r2.status})`);
+  return data;
+}
 
 async function appServicesLogin(publicKey, privateKey) {
   const res = await fetch(`${APP_SERVICES_V3}/auth/providers/mongodb-cloud/login`, {
@@ -94,6 +130,24 @@ async function main() {
       }
     }
 
+    let activeSecretExpiresAt = null;
+    const orgValMeta = (existingValues || []).find((v) => v.name === 'ATLAS_ORG_ID');
+    if (orgValMeta && orgValMeta._id && pubKey && privKey) {
+      try {
+        const orgDetail = await appServicesFetch(token, `${base}/values/${orgValMeta._id}`);
+        const orgId = typeof orgDetail.value === 'string' ? orgDetail.value : null;
+        if (orgId) {
+          const listed = await atlasV2DigestFetch(
+            `${ATLAS_V2}/orgs/${orgId}/serviceAccounts?itemsPerPage=100`,
+            { publicKey: pubKey, privateKey: privKey }
+          );
+          activeSecretExpiresAt = P.readActiveRuntimeSecretExpiry(listed);
+        }
+      } catch (err) {
+        console.log(`Could not read runtime client secret expiry (${err.message}). The reminder stays unset until the next install.`);
+      }
+    }
+
     const hasWebhookSecret = (existingSecrets || []).some((s) => s.name === 'WEBHOOK_URL');
     const missingConfigInfo = existingConfig
       ? mergeConfigNonDestructively(existingConfig, DEFAULT_CONFIG)
@@ -142,6 +196,8 @@ async function main() {
       }`
     );
     console.log(`  WEBHOOK_URL secret:  ${hasWebhookSecret ? 'already configured (preserved)' : 'not set (will offer to configure)'}`);
+    console.log(`  Runtime secret expiry: ${activeSecretExpiresAt || '(unknown — reminder stays unset)'}`);
+    console.log('  Touches Secrets:     NO (preserved)');
     console.log('  Touches M0 State:    NO (preserved)');
     console.log(`  Trigger schedule:    ${existingTriggers.some((t) => t.name === P.TRIGGER_NAME) ? 'kept as-is' : 'will be created'}\n`);
 
@@ -195,9 +251,17 @@ async function main() {
       }
     }
 
-    const updatedConfig = existingConfig && (missingConfigInfo.addedKeys.length > 0 || Object.keys(promptOverrides).length > 0)
+    const configBase = existingConfig && (missingConfigInfo.addedKeys.length > 0 || Object.keys(promptOverrides).length > 0)
       ? { ...missingConfigInfo.merged, ...promptOverrides }
       : null;
+    let updatedConfig = configBase;
+    if (
+      existingConfig &&
+      activeSecretExpiresAt &&
+      existingConfig.clientSecretExpiresAt !== activeSecretExpiresAt
+    ) {
+      updatedConfig = { ...(configBase || missingConfigInfo.merged), clientSecretExpiresAt: activeSecretExpiresAt };
+    }
 
     const fnSource = (name) => fs.readFileSync(path.join(rootDir, 'atlas-app', 'functions', `${name}.js`), 'utf8');
     const crud = (collection) => ({

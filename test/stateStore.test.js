@@ -69,6 +69,14 @@ describe('stateStore.recordLockKeys', () => {
     const keys = await store.getExistingLockKeys(['2026-12-11T12:00', '2026-12-11T12:15']);
     assert.deepEqual(keys, ['k1']);
     assert.deepEqual(f.finds[0].filter, { bucketKey: { $in: ['2026-12-11T12:00', '2026-12-11T12:15'] } });
+
+    await store.getExistingLockKeys(['2026-12-11T12:15'], ['client_secret_expiry:2026-12-11']);
+    assert.deepEqual(f.finds[1].filter, {
+      $or: [
+        { bucketKey: { $in: ['2026-12-11T12:15'] } },
+        { _id: { $in: ['client_secret_expiry:2026-12-11'] } }
+      ]
+    });
   });
 });
 

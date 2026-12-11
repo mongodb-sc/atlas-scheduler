@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const {
   sendWebhookNotification,
   sendDailyDigestNotification,
+  buildClientSecretExpiryReminder,
   detectWebhookChannel,
   buildHighlights
 } = require('../src/notifier');
@@ -127,5 +128,22 @@ describe('notifier', () => {
     assert.equal(res.eventCount, 1);
     assert.match(calls[0].text, /Daily Digest \(2026-12-11, next 24h\)/);
     assert.match(calls[0].text, /app-1 \(night_off\): Pause cluster/);
+  });
+
+  it('builds a client-secret reminder only inside the reminder window', () => {
+    const soon = buildClientSecretExpiryReminder({
+      expiresAt: '2026-12-18T11:51:07Z',
+      now: '2026-12-11T13:40:00Z',
+      reminderDays: 30,
+      expiresLocal: '2026-12-18T17:21:07+05:30'
+    });
+    assert.equal(soon.daysRemaining, 7);
+    assert.match(soon.text, /expires in 7 days \(2026-12-18T17:21:07\+05:30\)/);
+    assert.match(soon.text, /npm run install:atlas/);
+    assert.equal(buildClientSecretExpiryReminder({
+      expiresAt: '2027-12-11T11:51:07Z',
+      now: '2026-12-11T13:40:00Z',
+      reminderDays: 30
+    }), null);
   });
 });

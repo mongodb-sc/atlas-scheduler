@@ -101,6 +101,8 @@ All tags strictly use Atlas-allowed characters (`A-Z`, `a-z`, `0-9`, space, `;`,
 >
 > **Onboarding new projects later:** Run `npm run grant:projects` to grant the existing `atlas-scheduler-runtime` Service Account `Project Cluster Manager` on newly created Atlas projects without re-running the installer or rotating secrets.
 
+> **Client secret lifetime:** Atlas service-account secrets expire. The installer requests 8760 hours (365 days), which is the Atlas maximum. An organization setting, `maxServiceAccountSecretValidityInHours`, can cap that lower (8–8760). While the stored secret is within 30 days of expiry, the scheduler sends one reminder per day on the configured webhook. Re-run `npm run install:atlas` before it expires. That reuses the service account and stores a new secret. `npm run upgrade` does not rotate it.
+
 ### Automatic Tier Fallback (Capacity & Regional Availability)
 
 For both **relative** (`+N`/`-N`, `up`/`down`) and **explicit** (`M60`, `analytics_tier M60`) scale tags:

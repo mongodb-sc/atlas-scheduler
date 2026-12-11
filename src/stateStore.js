@@ -37,11 +37,18 @@ function createStateStore(mongodbService, dbName, retentionDays) {
         return { error: err && err.message ? err.message : String(err) };
       }
     },
-    getExistingLockKeys: async function (bucketKeys) {
-      const filter = Array.isArray(bucketKeys)
-        ? { bucketKey: { $in: bucketKeys } }
-        : { bucketKey: bucketKeys };
-      if (Array.isArray(bucketKeys) && bucketKeys.length === 0) return [];
+    getExistingLockKeys: async function (bucketKeys, extraLockKeys) {
+      const clauses = [];
+      if (Array.isArray(bucketKeys) && bucketKeys.length > 0) {
+        clauses.push({ bucketKey: { $in: bucketKeys } });
+      } else if (!Array.isArray(bucketKeys) && bucketKeys) {
+        clauses.push({ bucketKey: bucketKeys });
+      }
+      if (Array.isArray(extraLockKeys) && extraLockKeys.length > 0) {
+        clauses.push({ _id: { $in: extraLockKeys } });
+      }
+      if (clauses.length === 0) return [];
+      const filter = clauses.length === 1 ? clauses[0] : { $or: clauses };
       const docs = await locksCol.find(filter, { lockKey: 1, _id: 1 }).toArray();
       return docs.map(function (d) { return d.lockKey || d._id; });
     },

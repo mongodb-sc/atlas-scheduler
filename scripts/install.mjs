@@ -346,6 +346,7 @@ async function main() {
 
     const secrets = {};
     let runtimeClientId = null;
+    let runtimeSecretExpiresAt = null;
     if (runtimeAuth === '3' || runtimeAuth === 'digest') {
       secrets.ATLAS_PUBLIC_KEY = process.env.RUNTIME_PUBLIC_KEY || (await rl.askSecret('Runtime API Public Key: ')).trim();
       secrets.ATLAS_PRIVATE_KEY = process.env.RUNTIME_PRIVATE_KEY || (await rl.askSecret('Runtime API Private Key: ')).trim();
@@ -366,8 +367,20 @@ async function main() {
       );
       console.log(`${sa.created ? 'Created' : 'Reused'} Service Account "${P.RUNTIME_SA_NAME}" (${sa.clientId}); fresh secret minted.`);
       runtimeClientId = sa.clientId;
+      runtimeSecretExpiresAt = sa.expiresAt || null;
       secrets.ATLAS_CLIENT_ID = sa.clientId;
       secrets.ATLAS_CLIENT_SECRET = sa.secret;
+      const lifetimeHours = P.issuedLifetimeHours(sa.expiresAt, new Date());
+      if (lifetimeHours != null && lifetimeHours + 1 < P.RUNTIME_SA_SECRET_HOURS) {
+        console.log(
+          `Warning: Atlas issued this client secret until ${sa.expiresAt} ` +
+            `(about ${Math.round(lifetimeHours)} hours), shorter than the ${P.RUNTIME_SA_SECRET_HOURS} hours requested. ` +
+            'Organization setting maxServiceAccountSecretValidityInHours caps new secrets (8–8760). ' +
+            'Raise it and re-run the installer to get a longer secret.'
+        );
+      } else if (sa.expiresAt) {
+        console.log(`Runtime client secret expires at ${sa.expiresAt}.`);
+      }
     }
 
     // 5. Triggers app (find by name only; never guess at an unrelated app).
@@ -452,7 +465,8 @@ async function main() {
       ...DEFAULT_CONFIG,
       defaultTimezone,
       webhookChannel,
-      excludedProjectIds: [projectId]
+      excludedProjectIds: [projectId],
+      clientSecretExpiresAt: runtimeSecretExpiresAt
     };
 
     const crud = (collection) => ({
@@ -506,6 +520,24 @@ async function main() {
           body: P.buildPlainValueBody('SCHEDULER_CONFIG', initialConfig),
           updateIfExists: false
         });
+        // A re-run mints a new secret, so record that secret's expiry without touching other settings.
+        if (runtimeSecretExpiresAt) {
+          const listedValues = (await valuesApi.list()) || [];
+          const configMeta = listedValues.find((v) => v.name === 'SCHEDULER_CONFIG');
+          if (configMeta && configMeta._id) {
+            const detail = await appServicesFetch(token, `${base}/values/${configMeta._id}`);
+            const current = detail && detail.value && typeof detail.value === 'object' && !Array.isArray(detail.value)
+              ? detail.value
+              : {};
+            if (current.clientSecretExpiresAt !== runtimeSecretExpiresAt) {
+              await valuesApi.update(
+                configMeta._id,
+                P.buildPlainValueBody('SCHEDULER_CONFIG', { ...current, clientSecretExpiresAt: runtimeSecretExpiresAt })
+              );
+              console.log(`  value SCHEDULER_CONFIG clientSecretExpiresAt=${runtimeSecretExpiresAt}`);
+            }
+          }
+        }
         await P.upsertByName({
           ...valuesApi,
           name: 'SCHEDULER_PRESETS',

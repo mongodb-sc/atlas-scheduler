@@ -17,9 +17,20 @@ function createMockStateStore() {
     runs: runs,
     executions: executions,
     locks: locks,
-    getExistingLockKeys: async function (bucketKeys) {
+    getExistingLockKeys: async function (bucketKeys, extraLockKeys) {
       const set = Array.isArray(bucketKeys) ? bucketKeys : [bucketKeys];
-      return Object.keys(locks).filter(function (k) { return set.indexOf(locks[k]) !== -1; });
+      const fromBuckets = Object.keys(locks).filter(function (k) { return set.indexOf(locks[k]) !== -1; });
+      const extra = Array.isArray(extraLockKeys) ? extraLockKeys : [];
+      const fromIds = extra.filter(function (k) { return Object.prototype.hasOwnProperty.call(locks, k); });
+      const seen = {};
+      const out = [];
+      for (let i = 0; i < fromBuckets.length; i++) {
+        if (!seen[fromBuckets[i]]) { seen[fromBuckets[i]] = true; out.push(fromBuckets[i]); }
+      }
+      for (let i = 0; i < fromIds.length; i++) {
+        if (!seen[fromIds[i]]) { seen[fromIds[i]] = true; out.push(fromIds[i]); }
+      }
+      return out;
     },
     recordLockKeys: async function (entries, fallbackBucketKey) {
       for (let i = 0; i < entries.length; i++) {
@@ -773,5 +784,43 @@ describe('schedulerEngine', () => {
     assert.equal(tagPatches.length, 1);
     assert.ok(!tagPatches[0].payload.tags.some((t) => t.key === 'sched_once'));
     assert.ok(tagPatches[0].payload.tags.some((t) => t.key === 'owner'));
+  });
+
+  it('sends the client-secret reminder once per local day when expiry is within 30 days', async () => {
+    const posts = [];
+    const http = { post: async (req) => { posts.push(JSON.parse(req.body)); return { statusCode: 200 }; } };
+    const api = createMockApi([], {});
+    const stateStore = createMockStateStore();
+    const config = {
+      dryRun: true,
+      defaultTimezone: 'Asia_Kolkata',
+      webhookMode: 'actions_and_errors',
+      webhookChannel: 'google_chat',
+      clientSecretExpiresAt: '2026-12-18T11:51:07.000Z',
+      clientSecretReminderDays: 30
+    };
+    const webhookUrl = 'https://chat.googleapis.com/v1/spaces/test/messages';
+    await runScheduler({
+      api: api,
+      stateStore: stateStore,
+      config: config,
+      presets: {},
+      now: new Date('2026-12-11T13:40:00Z'),
+      webhookUrl: webhookUrl,
+      http: http
+    });
+    assert.equal(posts.length, 1);
+    assert.match(posts[0].text, /expires in 7 days/);
+    assert.match(posts[0].text, /2026-12-18T17:21:07\+05:30/);
+    await runScheduler({
+      api: api,
+      stateStore: stateStore,
+      config: config,
+      presets: {},
+      now: new Date('2026-12-11T14:10:00Z'),
+      webhookUrl: webhookUrl,
+      http: http
+    });
+    assert.equal(posts.length, 1);
   });
 });

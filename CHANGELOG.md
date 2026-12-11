@@ -2,6 +2,13 @@
 
 All notable changes to **Atlas Scheduler** are documented in this file.
 
+## [1.0.12]
+### Added
+- Daily reminder on the configured webhook when the runtime client secret expires within `clientSecretReminderDays` (default 30). One message per local day. It tells the operator to re-run `npm run install:atlas` before scheduled scaling stops.
+### Changed
+- New service accounts are created without an initial secret, then the secret is minted for 8760 hours (365 days, the Atlas maximum) on the secrets endpoint. The installer records `clientSecretExpiresAt` and warns if Atlas returns a shorter lifetime.
+- `npm run upgrade` reads the in-use secret's expiry and stores it. It does not rotate the secret.
+
 ## [1.0.11]
 ### Added
 - Bounded catch-up window (`SCHEDULER_CONFIG.catchUpWindowMinutes`, default `60`, set `0` to disable): missed or failed actions are automatically retried on subsequent 15-minute cycles until they succeed or age past the catch-up window.

@@ -31,6 +31,10 @@ const DEFAULT_CONFIG = {
   auditRetentionDays: 90,
   webhookMode: 'actions_and_errors', // 'errors_only' | 'actions_and_errors' | 'all' | 'off'
   webhookChannel: 'auto', // 'auto' | 'slack' | 'google_chat' | 'teams' | 'discord' | 'generic'
+  // ISO timestamp of the runtime client secret stored in ATLAS_CLIENT_SECRET.
+  // The installer and upgrader set this from Atlas. Null until then, and no reminder is sent.
+  clientSecretExpiresAt: null,
+  clientSecretReminderDays: 30,
   maxRuntimeSeconds: 240,
   stateDbName: 'atlas_scheduler',
   stateServiceName: 'mongodb-atlas'

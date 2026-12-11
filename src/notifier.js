@@ -118,6 +118,59 @@ async function sendWebhookNotification(opts) {
   return { sent: true, channel: channel, highlightCount: highlights.length };
 }
 
+function buildClientSecretExpiryReminder(opts) {
+  const expiresAt = opts && opts.expiresAt;
+  const now = opts && opts.now ? new Date(opts.now) : new Date();
+  const reminderDays = opts && typeof opts.reminderDays === 'number' ? opts.reminderDays : 30;
+  if (!expiresAt || reminderDays <= 0) return null;
+  const exp = new Date(expiresAt);
+  if (isNaN(exp.getTime()) || isNaN(now.getTime())) return null;
+  const msLeft = exp.getTime() - now.getTime();
+  if (msLeft > reminderDays * 86400000) return null;
+  const days = Math.ceil(msLeft / 86400000);
+  let whenText;
+  if (msLeft <= 0) whenText = 'has expired';
+  else if (days === 1) whenText = 'expires in 1 day';
+  else whenText = 'expires in ' + days + ' days';
+  const when = (opts && opts.expiresLocal) || exp.toISOString();
+  const text =
+    'Atlas Scheduler runtime client secret ' + whenText + ' (' + when + '). ' +
+    'Re-run npm run install:atlas before then so scheduled scaling keeps working. ' +
+    'The installer reuses the service account and stores a new secret.';
+  return { daysRemaining: days, text: text };
+}
+
+async function sendClientSecretExpiryReminder(opts) {
+  const webhookUrl = opts.webhookUrl;
+  const http = opts.http;
+  if (!webhookUrl || !http || opts.webhookMode === 'off') return { sent: false };
+  if (webhookUrl.indexOf('https://') !== 0) {
+    return { sent: false, reason: 'WEBHOOK_URL must use https://' };
+  }
+  const built = buildClientSecretExpiryReminder(opts);
+  if (!built) return { sent: false };
+
+  const channel = detectWebhookChannel(webhookUrl, opts.webhookChannel);
+  const title = 'Atlas Scheduler client secret expiry';
+  const body = buildChannelPayload(channel, {
+    title: title,
+    summaryText: built.text,
+    detailLines: [],
+    fullText: title + '\n' + built.text,
+    genericPayload: {
+      event: 'atlas_scheduler_client_secret_expiry',
+      daysRemaining: built.daysRemaining,
+      expiresAt: opts.expiresAt
+    }
+  });
+  await http.post({
+    url: webhookUrl,
+    headers: { 'Content-Type': ['application/json'] },
+    body: JSON.stringify(body)
+  });
+  return { sent: true, channel: channel, daysRemaining: built.daysRemaining };
+}
+
 async function sendDailyDigestNotification(opts) {
   const webhookUrl = opts.webhookUrl;
   const http = opts.http;
@@ -171,6 +224,8 @@ async function sendDailyDigestNotification(opts) {
 module.exports = {
   sendWebhookNotification,
   sendDailyDigestNotification,
+  sendClientSecretExpiryReminder,
+  buildClientSecretExpiryReminder,
   detectWebhookChannel,
   buildHighlights
 };

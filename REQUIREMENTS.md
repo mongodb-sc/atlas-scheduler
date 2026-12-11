@@ -33,7 +33,7 @@
 1. **Install-Time Credential (Local Only — Never Stored in Atlas):**
    - A Programmatic API Key used locally by `scripts/install.mjs` to create the project/M0 cluster (Atlas Admin API v2) and deploy the Triggers app (`services.cloud.mongodb.com/api/admin/v3.0`, which requires API key login). Never saved inside Atlas Secrets.
 2. **Runtime Credential (Stored in Atlas Secrets):**
-   - **OAuth2 Service Account (Recommended):** `ATLAS_CLIENT_ID` + `ATLAS_CLIENT_SECRET` granted **only** `Organization Read Only` + `Project Cluster Manager` on target projects (no `Organization Owner`, no `Project Owner` on application projects).
+   - **OAuth2 Service Account (Recommended):** `ATLAS_CLIENT_ID` + `ATLAS_CLIENT_SECRET` granted **only** `Organization Read Only` + `Project Cluster Manager` on target projects (no `Organization Owner`, no `Project Owner` on application projects). The installer requests a 365-day secret (8760 hours, the Atlas maximum) and stores its expiry as `SCHEDULER_CONFIG.clientSecretExpiresAt`. While that expiry is within `clientSecretReminderDays` (default 30), each local day the scheduler sends one webhook reminder to re-run the installer. The secret is not rotated automatically. An organization cap (`maxServiceAccountSecretValidityInHours`, 8–8760) can force a shorter secret; the installer warns when Atlas returns one.
    - **Programmatic API Key (Legacy HTTP Digest):** `ATLAS_PUBLIC_KEY` + `ATLAS_PRIVATE_KEY` using `context.http` native `digestAuth: true`.
    - Auto-detects configured credentials with optional explicit `AUTH_MODE` (`oauth` | `digest`).
 
@@ -178,7 +178,7 @@ Customers must be able to upgrade cleanly without recreating their project, stat
    - Opens a deployment draft (`POST .../apps/{appId}/drafts`); on any failure the draft is discarded (`DELETE .../drafts/{draftId}`), so no half-applied state is left behind.
    - Updates **only** Atlas Function source code (and adds new functions if introduced) via `PUT .../functions/{id}`.
    - Reads existing `SCHEDULER_CONFIG` keys and Secrets, prompts only for newly introduced settings missing from previous installs (such as `defaultTimezone` or `WEBHOOK_URL`), and merges new keys non-destructively so customer-set keys always win.
-   - **Never overwrites** existing Atlas Secrets (`ATLAS_CLIENT_ID`, `ATLAS_CLIENT_SECRET`, `ATLAS_PUBLIC_KEY`, `ATLAS_PRIVATE_KEY`, `WEBHOOK_URL`), existing `SCHEDULER_CONFIG` keys, `SCHEDULER_PRESETS`, the linked M0 state cluster, or existing Scheduled Trigger cadence/state.
+   - **Never overwrites** existing Atlas Secrets (`ATLAS_CLIENT_ID`, `ATLAS_CLIENT_SECRET`, `ATLAS_PUBLIC_KEY`, `ATLAS_PRIVATE_KEY`, `WEBHOOK_URL`), existing `SCHEDULER_CONFIG` keys, `SCHEDULER_PRESETS`, the linked M0 state cluster, or existing Scheduled Trigger cadence/state. The one exception is `clientSecretExpiresAt`, which the upgrade refreshes from the runtime secret Atlas reports as most recently used. That is a timestamp, not a secret, and the secret itself is not rotated.
    - Deploys the draft atomically (`POST .../drafts/{draftId}/deployment`) and updates `SCHEDULER_VERSION`.
 4. **State Compatibility:** Upgrades never drop or modify existing audit documents (`runs`, `executions`, `locks`). The scheduler creates no indexes, because App Services Functions cannot; lock uniqueness comes from `_id` and retention from `pruneExpired()`.
 5. **Backward-Compatible Tag Grammar:** New versions remain backward-compatible with v1 cluster tags (emitting deprecation warnings in `previewUpcomingEvents` if any syntax is ever superseded).

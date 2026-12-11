@@ -221,17 +221,25 @@ async function ensureRuntimeServiceAccount(api, orgId) {
   const existing = ((listed && listed.results) || []).find((sa) => sa.name === RUNTIME_SA_NAME);
 
   if (!existing) {
+    // Mint the secret on the secrets endpoint, not on account creation. Account creation
+    // has returned a ~7-day secret while this endpoint honors the requested 8760 hours.
     const sa = await api.post(`/orgs/${orgId}/serviceAccounts`, {
       name: RUNTIME_SA_NAME,
       description: 'Least-privilege runtime Service Account for Atlas Scheduler, created by the installer',
       roles: ['ORG_READ_ONLY'],
+      withoutInitialSecret: true
+    });
+    if (!sa || !sa.clientId) {
+      throw new Error('Service Account was created but no client ID was returned; refusing to continue.');
+    }
+    const minted = await api.post(`/orgs/${orgId}/serviceAccounts/${sa.clientId}/secrets`, {
       secretExpiresAfterHours: RUNTIME_SA_SECRET_HOURS
     });
-    const secret = sa && sa.secrets && sa.secrets[0] ? sa.secrets[0].secret : null;
-    if (!sa || !sa.clientId || !secret) {
-      throw new Error('Service Account was created but no client ID/secret was returned; refusing to continue.');
+    const secret = minted && minted.secret ? minted.secret : null;
+    if (!secret) {
+      throw new Error(`Could not mint a secret for new Service Account ${sa.clientId}.`);
     }
-    return { clientId: sa.clientId, secret: secret, created: true };
+    return { clientId: sa.clientId, secret: secret, expiresAt: minted.expiresAt || null, created: true };
   }
 
   // Atlas allows at most 2 secrets per Service Account. If 2 already exist, revoke the oldest
@@ -253,7 +261,33 @@ async function ensureRuntimeServiceAccount(api, orgId) {
   if (!secret) {
     throw new Error(`Could not mint a new secret for existing Service Account ${existing.clientId}.`);
   }
-  return { clientId: existing.clientId, secret: secret, created: false };
+  return { clientId: existing.clientId, secret: secret, expiresAt: minted.expiresAt || null, created: false };
+}
+
+/**
+ * Hours from `now` until `expiresAt`. Null when the timestamp is missing or invalid.
+ */
+function issuedLifetimeHours(expiresAt, now) {
+  const exp = new Date(expiresAt);
+  const t = now ? new Date(now) : new Date();
+  if (!expiresAt || isNaN(exp.getTime()) || isNaN(t.getTime())) return null;
+  return (exp.getTime() - t.getTime()) / 3600000;
+}
+
+/**
+ * Expiry of the runtime secret the scheduler is actually using.
+ * Atlas will not return the secret value again, so the most recently used secret is the one
+ * stored in ATLAS_CLIENT_SECRET. Returns null when none has been used.
+ */
+function readActiveRuntimeSecretExpiry(serviceAccounts) {
+  const list = Array.isArray(serviceAccounts)
+    ? serviceAccounts
+    : (serviceAccounts && serviceAccounts.results) || [];
+  const sa = list.find(function (item) { return item && item.name === RUNTIME_SA_NAME; });
+  if (!sa || !Array.isArray(sa.secrets)) return null;
+  const used = sa.secrets.filter(function (s) { return s && s.expiresAt && s.lastUsedAt; });
+  used.sort(function (a, b) { return String(b.lastUsedAt).localeCompare(String(a.lastUsedAt)); });
+  return used.length > 0 ? used[0].expiresAt : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -315,7 +349,10 @@ module.exports = {
   TRIGGER_NAME,
   TRIGGER_SCHEDULE,
   RUNTIME_SA_NAME,
+  RUNTIME_SA_SECRET_HOURS,
   RUNTIME_FUNCTIONS,
+  issuedLifetimeHours,
+  readActiveRuntimeSecretExpiry,
   parseBundleVersion,
   buildFunctionBody,
   buildPlainValueBody,

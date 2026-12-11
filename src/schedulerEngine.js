@@ -13,7 +13,7 @@ const {
 } = require('./scheduleEvaluator');
 const { buildClusterPatch, buildSearchDeploymentPatch, isDedicatedCluster } = require('./patchBuilder');
 const { validateActionAgainstPolicy, redactSecrets } = require('./securityPolicy');
-const { sendWebhookNotification, sendDailyDigestNotification } = require('./notifier');
+const { sendWebhookNotification, sendDailyDigestNotification, sendClientSecretExpiryReminder, buildClientSecretExpiryReminder } = require('./notifier');
 
 function mergeDefaults(userConfig) {
   return Object.assign({}, DEFAULT_CONFIG, userConfig || {});
@@ -542,7 +542,14 @@ async function runScheduler(opts) {
   const deadlineMs = startedAt.getTime() + (config.maxRuntimeSeconds || 240) * 1000;
 
   const catchUpBuckets = getCatchUpBucketKeys(win, config.catchUpWindowMinutes);
-  const existingLocks = stateStore ? await stateStore.getExistingLockKeys(catchUpBuckets) : [];
+  const secretTz = config.defaultTimezone || 'UTC';
+  const secretLocal = utcToLocalParts(now, secretTz);
+  const secretPad = function (n) { return n < 10 ? '0' + n : String(n); };
+  const secretDateKey = secretLocal.year + '-' + secretPad(secretLocal.month) + '-' + secretPad(secretLocal.day);
+  const secretLockKey = 'client_secret_expiry:' + secretDateKey;
+  const existingLocks = stateStore
+    ? await stateStore.getExistingLockKeys(catchUpBuckets, [secretLockKey])
+    : [];
   const lockSet = {};
   for (let i = 0; i < existingLocks.length; i++) lockSet[existingLocks[i]] = true;
 
@@ -662,6 +669,39 @@ async function runScheduler(opts) {
       }
     } catch (e) {
       warnings.push('Daily digest notification failed: ' + e.message);
+    }
+  }
+
+  if (opts.webhookUrl && config.webhookMode !== 'off' && !lockSet[secretLockKey]) {
+    const reminder = buildClientSecretExpiryReminder({
+      expiresAt: config.clientSecretExpiresAt,
+      expiresLocal: config.clientSecretExpiresAt
+        ? formatLocalTimestamp(new Date(config.clientSecretExpiresAt), secretTz)
+        : null,
+      now: now,
+      reminderDays: config.clientSecretReminderDays
+    });
+    if (reminder) {
+      try {
+        const notifySecret = opts.notificationWorker
+          ? function (p) { return opts.notificationWorker({ type: 'client_secret_expiry', payload: p }); }
+          : sendClientSecretExpiryReminder;
+        const secretRes = await notifySecret({
+          webhookUrl: opts.webhookUrl,
+          webhookMode: config.webhookMode,
+          webhookChannel: config.webhookChannel,
+          expiresAt: config.clientSecretExpiresAt,
+          expiresLocal: formatLocalTimestamp(new Date(config.clientSecretExpiresAt), secretTz),
+          now: now,
+          reminderDays: config.clientSecretReminderDays,
+          http: opts.http
+        });
+        if (secretRes && secretRes.sent) {
+          newLockKeys.push({ lockKey: secretLockKey, bucketKey: secretLockKey });
+        }
+      } catch (e) {
+        warnings.push('Client secret expiry reminder failed: ' + e.message);
+      }
     }
   }
 

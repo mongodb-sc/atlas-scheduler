@@ -16,6 +16,9 @@ const {
   pollUntil,
   findInstallGaps,
   ensureRuntimeServiceAccount,
+  RUNTIME_SA_SECRET_HOURS,
+  issuedLifetimeHours,
+  readActiveRuntimeSecretExpiry,
   selectProjectsForGrant,
   grantServiceAccountToProjects
 } = require('../src/provisioning');
@@ -349,12 +352,17 @@ describe('ensureRuntimeServiceAccount', () => {
       get: async () => ({ results: [] }),
       post: async (path, body) => {
         posts.push([path, body]);
-        return { clientId: 'mdb_sa_id_1', secrets: [{ secret: 'shh' }] };
+        if (String(path).endsWith('/serviceAccounts')) return { clientId: 'mdb_sa_id_1' };
+        return { secret: 'shh', expiresAt: '2027-12-11T11:51:07Z' };
       }
     };
     const res = await ensureRuntimeServiceAccount(api, 'org1');
-    assert.deepEqual(res, { clientId: 'mdb_sa_id_1', secret: 'shh', created: true });
+    assert.deepEqual(res, { clientId: 'mdb_sa_id_1', secret: 'shh', expiresAt: '2027-12-11T11:51:07Z', created: true });
     assert.equal(posts[0][0], '/orgs/org1/serviceAccounts');
+    assert.equal(posts[0][1].withoutInitialSecret, true);
+    assert.equal(posts[0][1].secretExpiresAfterHours, undefined);
+    assert.equal(posts[1][0], '/orgs/org1/serviceAccounts/mdb_sa_id_1/secrets');
+    assert.equal(posts[1][1].secretExpiresAfterHours, RUNTIME_SA_SECRET_HOURS);
     assert.equal(posts[0][1].name, RUNTIME_SA_NAME);
     assert.deepEqual(posts[0][1].roles, ['ORG_READ_ONLY']);
     // Atlas rejects name/description outside this set. Parentheses are not allowed.
@@ -373,7 +381,7 @@ describe('ensureRuntimeServiceAccount', () => {
       }
     };
     const res = await ensureRuntimeServiceAccount(api, 'org1');
-    assert.deepEqual(res, { clientId: 'mdb_sa_id_9', secret: 'fresh', created: false });
+    assert.deepEqual(res, { clientId: 'mdb_sa_id_9', secret: 'fresh', expiresAt: null, created: false });
     assert.equal(posts.length, 1);
     assert.equal(posts[0][0], '/orgs/org1/serviceAccounts/mdb_sa_id_9/secrets');
   });
@@ -402,7 +410,7 @@ describe('ensureRuntimeServiceAccount', () => {
       }
     };
     const res = await ensureRuntimeServiceAccount(api, 'org1');
-    assert.deepEqual(res, { clientId: 'mdb_sa_id_9', secret: 'rotated', created: false });
+    assert.deepEqual(res, { clientId: 'mdb_sa_id_9', secret: 'rotated', expiresAt: null, created: false });
     assert.deepEqual(events, [
       ['del', '/orgs/org1/serviceAccounts/mdb_sa_id_9/secrets/older'],
       ['post', '/orgs/org1/serviceAccounts/mdb_sa_id_9/secrets']
@@ -412,9 +420,27 @@ describe('ensureRuntimeServiceAccount', () => {
   it('fails loudly if Atlas returns a Service Account without a secret', async () => {
     const api = {
       get: async () => ({ results: [] }),
-      post: async () => ({ clientId: 'mdb_sa_id_2', secrets: [] })
+      post: async (path) => (String(path).endsWith('/serviceAccounts') ? { clientId: 'mdb_sa_id_2' } : {})
     };
-    await assert.rejects(ensureRuntimeServiceAccount(api, 'org1'), /no client ID\/secret was returned/);
+    await assert.rejects(ensureRuntimeServiceAccount(api, 'org1'), /Could not mint a secret/);
+  });
+
+  it('reads the expiry of the most recently used runtime secret', () => {
+    const expiresAt = readActiveRuntimeSecretExpiry({
+      results: [
+        {
+          name: RUNTIME_SA_NAME,
+          secrets: [
+            { expiresAt: '2027-12-11T00:00:00Z' },
+            { expiresAt: '2026-12-18T11:51:07Z', lastUsedAt: '2026-12-11T13:33:02Z' }
+          ]
+        }
+      ]
+    });
+    assert.equal(expiresAt, '2026-12-18T11:51:07Z');
+    assert.equal(readActiveRuntimeSecretExpiry({ results: [] }), null);
+    const hours = issuedLifetimeHours('2026-12-18T11:51:07Z', '2026-12-11T11:51:07Z');
+    assert.ok(Math.abs(hours - 168) < 0.01);
   });
 });
 
