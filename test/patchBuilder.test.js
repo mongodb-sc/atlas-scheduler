@@ -109,6 +109,7 @@ describe('patchBuilder', () => {
     const compute = res.patch.replicationSpecs[0].regionConfigs[0].autoScaling.compute;
     assert.equal(compute.enabled, false);
     assert.equal(compute.scaleDownEnabled, false);
+    assert.equal(compute.minInstanceSize, undefined, 'Atlas rejects minInstanceSize while scale down is disabled');
   });
 
   it('detects no-op when scale matches current cluster tier', () => {

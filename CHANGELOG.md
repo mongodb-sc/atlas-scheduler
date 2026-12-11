@@ -2,6 +2,10 @@
 
 All notable changes to **Atlas Scheduler** are documented in this file.
 
+## [1.0.15]
+### Fixed
+- `scale ...;autoscale off` still failed in Atlas after 1.0.14, with `Compute auto-scaling min instance size must be unset when scale down is disabled`. Disabling compute auto-scaling now also removes `minInstanceSize` from the patch.
+
 ## [1.0.14]
 ### Fixed
 - `scale ...;autoscale off` failed in Atlas with `Compute auto-scaling must be enabled to enable down-scaling`. Disabling compute auto-scaling now also sets `scaleDownEnabled` to false in the same patch.
