@@ -180,4 +180,36 @@ describe('notifier', () => {
     assert.deepEqual(unknown, { sent: false, reason: 'unknown notification type: mystery' });
     assert.equal(posts.length, 2);
   });
+
+  it('retries once on HTTP 429 and reports sent: false on non-2xx responses', async () => {
+    let attempts = 0;
+    const retryHttp = {
+      post: async () => {
+        attempts += 1;
+        return { statusCode: attempts === 1 ? 429 : 200 };
+      }
+    };
+    const summary = { bucketKey: '2026-12-11T18:30', clustersScanned: 1, actionsApplied: 1, dryRunCount: 0, skippedCount: 0, errorCount: 0 };
+    const retried = await sendWebhookNotification({
+      webhookUrl: 'https://chat.googleapis.com/v1/spaces/x/messages',
+      summary,
+      executions: [],
+      http: retryHttp,
+      retryDelayMs: 0
+    });
+    assert.equal(retried.sent, true);
+    assert.equal(attempts, 2);
+
+    const failHttp = { post: async () => ({ statusCode: 400 }) };
+    const failed = await sendWebhookNotification({
+      webhookUrl: 'https://chat.googleapis.com/v1/spaces/x/messages',
+      summary,
+      executions: [],
+      http: failHttp,
+      retryDelayMs: 0
+    });
+    assert.equal(failed.sent, false);
+    assert.equal(failed.statusCode, 400);
+    assert.equal(failed.reason, 'Webhook HTTP 400');
+  });
 });

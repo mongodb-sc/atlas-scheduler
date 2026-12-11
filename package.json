@@ -1,6 +1,6 @@
 {
   "name": "atlas-scheduler",
-  "version": "1.0.16",
+  "version": "1.0.17",
   "description": "Serverless tag-driven MongoDB Atlas cluster scheduler running on Atlas Triggers & Functions with M0 audit state and 7-day event previews.",
   "license": "MIT",
   "engines": {

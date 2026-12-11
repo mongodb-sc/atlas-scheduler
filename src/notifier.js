@@ -68,6 +68,32 @@ function buildChannelPayload(channel, parts) {
   return parts.genericPayload;
 }
 
+function sleep(ms) {
+  return new Promise(function (resolve) {
+    setTimeout(resolve, ms);
+  });
+}
+
+async function postWebhook(http, webhookUrl, body, retryDelayMs) {
+  const req = {
+    url: webhookUrl,
+    headers: { 'Content-Type': ['application/json'] },
+    body: JSON.stringify(body)
+  };
+  let res = await http.post(req);
+  let status = res && typeof res.statusCode === 'number' ? res.statusCode : 200;
+  if (status === 429 || status >= 500) {
+    const delay = typeof retryDelayMs === 'number' ? retryDelayMs : 1500;
+    if (delay > 0) await sleep(delay);
+    res = await http.post(req);
+    status = res && typeof res.statusCode === 'number' ? res.statusCode : 200;
+  }
+  if (status < 200 || status >= 300) {
+    return { ok: false, statusCode: status, reason: 'Webhook HTTP ' + status };
+  }
+  return { ok: true, statusCode: status };
+}
+
 async function sendWebhookNotification(opts) {
   const webhookUrl = opts.webhookUrl;
   const mode = opts.webhookMode || 'actions_and_errors';
@@ -110,11 +136,10 @@ async function sendWebhookNotification(opts) {
     genericPayload: { event: 'atlas_scheduler_run', summary: summary, highlights: highlights }
   });
 
-  await http.post({
-    url: webhookUrl,
-    headers: { 'Content-Type': ['application/json'] },
-    body: JSON.stringify(body)
-  });
+  const postRes = await postWebhook(http, webhookUrl, body, opts.retryDelayMs);
+  if (!postRes.ok) {
+    return { sent: false, channel: channel, statusCode: postRes.statusCode, reason: postRes.reason };
+  }
   return { sent: true, channel: channel, highlightCount: highlights.length };
 }
 
@@ -163,11 +188,10 @@ async function sendClientSecretExpiryReminder(opts) {
       expiresAt: opts.expiresAt
     }
   });
-  await http.post({
-    url: webhookUrl,
-    headers: { 'Content-Type': ['application/json'] },
-    body: JSON.stringify(body)
-  });
+  const postRes = await postWebhook(http, webhookUrl, body, opts.retryDelayMs);
+  if (!postRes.ok) {
+    return { sent: false, channel: channel, statusCode: postRes.statusCode, reason: postRes.reason };
+  }
   return { sent: true, channel: channel, daysRemaining: built.daysRemaining };
 }
 
@@ -213,11 +237,10 @@ async function sendDailyDigestNotification(opts) {
     }
   });
 
-  await http.post({
-    url: webhookUrl,
-    headers: { 'Content-Type': ['application/json'] },
-    body: JSON.stringify(body)
-  });
+  const postRes = await postWebhook(http, webhookUrl, body, opts.retryDelayMs);
+  if (!postRes.ok) {
+    return { sent: false, channel: channel, statusCode: postRes.statusCode, reason: postRes.reason };
+  }
   return { sent: true, channel: channel, eventCount: events.length };
 }
 

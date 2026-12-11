@@ -2,6 +2,10 @@
 
 All notable changes to **Atlas Scheduler** are documented in this file.
 
+## [1.0.17]
+### Fixed
+- Webhook senders in `src/notifier.js` did not check HTTP response status codes, so a rate-limited response (such as Google Chat HTTP 429 when two messages are sent within the same second) was silently ignored and logged as `sent: true`. All webhook senders now check `statusCode`, retry once after 1.5s on HTTP 429 or 5xx, and return `{ sent: false, statusCode, reason }` on non-2xx responses.
+
 ## [1.0.16]
 ### Fixed
 - `scale ...;autoscale off` still failed in Atlas after 1.0.15, with `Compute auto-scaling max instance size must be unset when auto-scaling is disabled`. Disabling compute auto-scaling now also removes `maxInstanceSize` from the patch.
