@@ -10,6 +10,7 @@
     "test": "node --test test/*.test.js",
     "build": "node scripts/build-functions.mjs",
     "install:atlas": "node scripts/install.mjs",
+    "grant:projects": "node scripts/grant-projects.mjs",
     "upgrade": "node scripts/upgrade.mjs"
   },
   "keywords": [

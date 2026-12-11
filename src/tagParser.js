@@ -16,7 +16,12 @@ const CONTROL_KEYS = {
   sched_enabled: true,
   sched_tz: true,
   sched_dry_run: true,
-  sched_preset: true
+  sched_preset: true,
+  sched_snooze_until: true,
+  sched_min_tier: true,
+  sched_max_tier: true,
+  sched_analytics_min_tier: true,
+  sched_analytics_max_tier: true
 };
 
 function parseTime(token) {
@@ -126,6 +131,7 @@ function coercePrimitive(valStr) {
 }
 
 const TIER_NAME_RE = /^[mr]\d+(_nvme)?$/i;
+const SEARCH_TIER_NAME_RE = /^s\d+_(highcpu|lowcpu)_nvme$/i;
 const TIER_DELTA_RE = /^([+-])(\d+)$/;
 
 function parseTierDelta(token) {
@@ -228,6 +234,27 @@ function parseAction(actionStr, presets) {
           if (isNaN(n) || n < 0) return { error: 'Invalid analytics parameter: ' + seg };
           action.analyticsNodes = n;
         }
+      } else if (key === 'search' || key === 'search_tier') {
+        const val = tokens[1] || '';
+        if (val.toLowerCase() === 'up' || val.toLowerCase() === 'down') {
+          const rawSteps = tokens[2] !== undefined ? tokens[2] : '1';
+          if (!/^\d+$/.test(rawSteps)) return { error: 'Invalid search tier step count: ' + seg };
+          const steps = parseInt(rawSteps, 10);
+          if (steps <= 0) return { error: 'Search tier step count must be positive: ' + seg };
+          action.searchTierDelta = val.toLowerCase() === 'up' ? steps : -steps;
+        } else if (TIER_DELTA_RE.test(val)) {
+          const d = parseTierDelta(val);
+          if (d.error) return { error: d.error };
+          action.searchTierDelta = d.delta;
+        } else if (SEARCH_TIER_NAME_RE.test(val)) {
+          action.searchInstanceSize = val.toUpperCase();
+        } else {
+          return { error: 'Invalid search tier value: ' + seg };
+        }
+      } else if (key === 'search_nodes') {
+        const n = parseInt(tokens[1], 10);
+        if (isNaN(n) || n < 2) return { error: 'Invalid search nodes (minimum 2): ' + seg };
+        action.searchNodes = n;
       } else if (key === 'region') {
         action.regionName = (tokens[1] || '').toUpperCase();
       } else if (key === 'autoscale') {
@@ -285,6 +312,8 @@ function parseClusterTags(tags, presets) {
     enabled: true,
     timezone: 'UTC',
     dryRun: null,
+    snoozeUntil: null,
+    bounds: {},
     rules: [],
     warnings: [],
     rawTags: {}
@@ -316,6 +345,30 @@ function parseClusterTags(tags, presets) {
     } else if (key === 'sched_preset') {
       hasAnySchedTag = true;
       presetNames = val.split(';').map(function (s) { return s.trim(); }).filter(Boolean);
+    } else if (key === 'sched_snooze_until') {
+      hasAnySchedTag = true;
+      const parsedSnooze = parseSchedule('ONCE ' + val);
+      if (parsedSnooze.error) {
+        result.warnings.push('Invalid sched_snooze_until "' + val + '": ' + parsedSnooze.error);
+      } else {
+        result.snoozeUntil = parsedSnooze;
+      }
+    } else if (key === 'sched_min_tier') {
+      hasAnySchedTag = true;
+      if (TIER_NAME_RE.test(val)) result.bounds.minTier = val.toUpperCase();
+      else result.warnings.push('Invalid sched_min_tier "' + val + '"');
+    } else if (key === 'sched_max_tier') {
+      hasAnySchedTag = true;
+      if (TIER_NAME_RE.test(val)) result.bounds.maxTier = val.toUpperCase();
+      else result.warnings.push('Invalid sched_max_tier "' + val + '"');
+    } else if (key === 'sched_analytics_min_tier') {
+      hasAnySchedTag = true;
+      if (TIER_NAME_RE.test(val)) result.bounds.analyticsMinTier = val.toUpperCase();
+      else result.warnings.push('Invalid sched_analytics_min_tier "' + val + '"');
+    } else if (key === 'sched_analytics_max_tier') {
+      hasAnySchedTag = true;
+      if (TIER_NAME_RE.test(val)) result.bounds.analyticsMaxTier = val.toUpperCase();
+      else result.warnings.push('Invalid sched_analytics_max_tier "' + val + '"');
     }
   }
 

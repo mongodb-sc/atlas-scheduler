@@ -85,6 +85,38 @@ describe('securityPolicy', () => {
     );
   });
 
+  it('enforces per-cluster tag bounds and falls back to cluster autoScaling bounds when tags are omitted', () => {
+    const clusterWithAuto = {
+      replicationSpecs: [
+        {
+          regionConfigs: [
+            {
+              regionName: 'US_EAST_1',
+              electableSpecs: { instanceSize: 'M30', nodeCount: 3 },
+              analyticsSpecs: { instanceSize: 'M30', nodeCount: 1 },
+              autoScaling: { compute: { enabled: true, minInstanceSize: 'M20', maxInstanceSize: 'M50' } },
+              analyticsAutoScaling: { compute: { enabled: true, minInstanceSize: 'M20', maxInstanceSize: 'M40' } }
+            }
+          ]
+        }
+      ]
+    };
+
+    // No explicit tag bounds -> inherits M20..M50 from autoScaling
+    assert.equal(validateActionAgainstPolicy({ type: 'scale', instanceSize: 'M10' }, DEFAULT_CONFIG, clusterWithAuto).allowed, false);
+    assert.equal(validateActionAgainstPolicy({ type: 'scale', instanceSize: 'M60' }, DEFAULT_CONFIG, clusterWithAuto).allowed, false);
+    assert.equal(validateActionAgainstPolicy({ type: 'scale', instanceSize: 'M40' }, DEFAULT_CONFIG, clusterWithAuto).allowed, true);
+
+    // Analytics inherits M20..M40 from analyticsAutoScaling
+    assert.equal(validateActionAgainstPolicy({ type: 'scale', analyticsInstanceSize: 'M50' }, DEFAULT_CONFIG, clusterWithAuto).allowed, false);
+    assert.equal(validateActionAgainstPolicy({ type: 'scale', analyticsInstanceSize: 'M40' }, DEFAULT_CONFIG, clusterWithAuto).allowed, true);
+
+    // Explicit tag bounds override autoScaling bounds (while still respecting org maxInstanceSize M80)
+    const tagBounds = { minTier: 'M10', maxTier: 'M60' };
+    assert.equal(validateActionAgainstPolicy({ type: 'scale', instanceSize: 'M10' }, DEFAULT_CONFIG, clusterWithAuto, tagBounds).allowed, true);
+    assert.equal(validateActionAgainstPolicy({ type: 'scale', instanceSize: 'M60' }, DEFAULT_CONFIG, clusterWithAuto, tagBounds).allowed, true);
+  });
+
   it('detects protected production clusters via protectedTags', () => {
     const prodCluster = {
       tags: [{ key: 'environment', value: 'production' }]

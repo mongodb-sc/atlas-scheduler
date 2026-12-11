@@ -74,6 +74,9 @@ All tags strictly use Atlas-allowed characters (`A-Z`, `a-z`, `0-9`, space, `;`,
 | `sched_enabled` | `true` / `false` | Kill switch for scheduling on this cluster |
 | `sched_dry_run` | `true` / `false` | Per-cluster dry-run override |
 | `sched_preset` | `weekday_dev` | Attach named profile(s) from `SCHEDULER_PRESETS` |
+| `sched_snooze_until` | `2026-12-26 00.00` | Temporarily pause all scheduled actions on this cluster until the given date/time |
+| `sched_min_tier` / `sched_max_tier` | `M20` / `M60` | Per-cluster min/max base tier bounds (falls back to cluster auto-scaling bounds if omitted) |
+| `sched_analytics_min_tier` / `sched_analytics_max_tier` | `M10` / `M40` | Per-cluster min/max analytics tier bounds (falls back to analytics auto-scaling bounds if omitted) |
 
 ### Rule Tags (`sched_<ruleName>` = `<when>@<action>`)
 
@@ -87,9 +90,13 @@ All tags strictly use Atlas-allowed characters (`A-Z`, `a-z`, `0-9`, space, `;`,
 | Scale down by relative tier steps | `sched_step_down` | `MON-FRI 18.00@scale -2` *(or `@scale down 2`)* |
 | Scale analytics tier only (absolute) | `sched_an_peak` | `MON-FRI 07.00@scale analytics_tier M40` |
 | Scale analytics tier only (relative) | `sched_an_off` | `MON-FRI 19.00@scale analytics_tier -1` *(or `analytics -1`)* |
+| Scale dedicated Atlas Search nodes | `sched_search_up` | `MON-FRI 08.00@scale search +1;search_nodes 4` *(or `search S30_HIGHCPU_NVME`)* |
 | One-time launch boost | `sched_launch` | `ONCE 2026-12-25 06.00 UTC@scale M60;disk 500` |
-| Enable PITR on 1st of month | `sched_pitr` | `DOM 1 02.00@patch backupEnabled true;pitEnabled true` |
-| Apply named JSON preset | `sched_custom` | `SAT 03.00@preset enable_pitr` |
+| Apply named JSON preset | `sched_custom` | `SAT 03.00@preset weekday_scale` |
+
+> **Sharded clusters:** Symmetric sharded clusters (`SHARDED`) are supported automatically — scaling applies uniformly across all shards. Asymmetric shard scaling is intentionally excluded in Phase 1 so clusters remain editable in the Atlas UI.
+>
+> **Onboarding new projects later:** Run `npm run grant:projects` to grant the existing `atlas-scheduler-runtime` Service Account `Project Cluster Manager` on newly created Atlas projects without re-running the installer or rotating secrets.
 
 ### Automatic Tier Fallback (Capacity & Regional Availability)
 

@@ -2,7 +2,7 @@
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { buildClusterPatch, isDedicatedCluster } = require('../src/patchBuilder');
+const { buildClusterPatch, buildSearchDeploymentPatch, isDedicatedCluster } = require('../src/patchBuilder');
 
 function sampleCluster(overrides) {
   return Object.assign(
@@ -176,5 +176,26 @@ describe('patchBuilder', () => {
     const clampDown = buildClusterPatch(c, { type: 'scale', tierDelta: -5 });
     assert.equal(clampDown.isNoOp, false);
     assert.equal(clampDown.patch.replicationSpecs[0].regionConfigs[0].electableSpecs.instanceSize, 'M10');
+  });
+
+  it('scales symmetric sharded clusters uniformly across all shards (no asymmetric scaling)', () => {
+    const sharded = sampleCluster();
+    sharded.clusterType = 'SHARDED';
+    sharded.replicationSpecs.push(JSON.parse(JSON.stringify(sharded.replicationSpecs[0])));
+    const res = buildClusterPatch(sharded, { type: 'scale', tierDelta: 1 });
+    assert.equal(res.isNoOp, false);
+    assert.equal(res.patch.replicationSpecs.length, 2);
+    assert.equal(res.patch.replicationSpecs[0].regionConfigs[0].electableSpecs.instanceSize, 'M20');
+    assert.equal(res.patch.replicationSpecs[1].regionConfigs[0].electableSpecs.instanceSize, 'M20');
+  });
+
+  it('builds search deployment patches for absolute, relative, and node-count scaling', () => {
+    const dep = { specs: [{ instanceSize: 'S20_HIGHCPU_NVME', nodeCount: 2 }] };
+    const up = buildSearchDeploymentPatch(dep, { type: 'scale', searchTierDelta: 2, searchNodes: 4 });
+    assert.equal(up.isNoOp, false);
+    assert.deepEqual(up.patch, { specs: [{ instanceSize: 'S40_HIGHCPU_NVME', nodeCount: 4 }] });
+
+    const noop = buildSearchDeploymentPatch(dep, { type: 'scale', searchInstanceSize: 'S20_HIGHCPU_NVME', searchNodes: 2 });
+    assert.equal(noop.isNoOp, true);
   });
 });

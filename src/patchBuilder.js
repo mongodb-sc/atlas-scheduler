@@ -1,6 +1,6 @@
 'use strict';
 
-const { stepInstanceTier } = require('./constants');
+const { stepInstanceTier, stepSearchTier } = require('./constants');
 
 function cloneDeep(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -272,8 +272,49 @@ function buildClusterPatch(cluster, action) {
   return { isNoOp: true, patch: {}, summary: 'No-op', diff: {} };
 }
 
+function buildSearchDeploymentPatch(deployment, action) {
+  const existingSpecs = (deployment && Array.isArray(deployment.specs)) ? deployment.specs : [];
+  if (existingSpecs.length === 0) {
+    return { isNoOp: true, patch: {}, summary: 'No search deployment found', diff: {} };
+  }
+  const nextSpecs = cloneDeep(existingSpecs).map(function (s) {
+    return { instanceSize: s.instanceSize, nodeCount: s.nodeCount };
+  });
+  const diff = {};
+  let changed = false;
+  let resolvedTarget = action.searchInstanceSize || null;
+
+  for (let i = 0; i < nextSpecs.length; i++) {
+    const sp = nextSpecs[i];
+    const targetSize = action.searchInstanceSize ||
+      (action.searchTierDelta ? stepSearchTier(sp.instanceSize, action.searchTierDelta) : null);
+    if (targetSize) resolvedTarget = targetSize;
+    if (targetSize && sp.instanceSize !== targetSize) {
+      diff['search.instanceSize[' + i + ']'] = { before: sp.instanceSize, after: targetSize };
+      sp.instanceSize = targetSize;
+      changed = true;
+    }
+    if (action.searchNodes !== undefined && sp.nodeCount !== action.searchNodes) {
+      diff['search.nodeCount[' + i + ']'] = { before: sp.nodeCount, after: action.searchNodes };
+      sp.nodeCount = action.searchNodes;
+      changed = true;
+    }
+  }
+
+  const parts = [];
+  if (resolvedTarget) parts.push('search tier to ' + resolvedTarget);
+  if (action.searchNodes !== undefined) parts.push('search nodes to ' + action.searchNodes);
+  return {
+    isNoOp: !changed,
+    patch: changed ? { specs: nextSpecs } : {},
+    summary: parts.length > 0 ? 'Scale ' + parts.join(', ') : 'Scale search nodes',
+    diff: diff
+  };
+}
+
 module.exports = {
   buildClusterPatch,
+  buildSearchDeploymentPatch,
   isDedicatedCluster,
   setDotPath,
   getDotPath

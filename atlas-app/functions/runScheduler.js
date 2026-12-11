@@ -39,6 +39,7 @@ const DEFAULT_CONFIG = {
   maxInstanceSize: 'M80',
   maxDiskSizeGB: 2048,
   autoCleanupOneTimeTags: false,
+  blackoutWindows: [],
   auditRetentionDays: 90,
   webhookMode: 'actions_and_errors', // 'errors_only' | 'actions_and_errors' | 'all' | 'off'
   maxRuntimeSeconds: 240,
@@ -83,6 +84,16 @@ const DEDICATED_R_TIERS = [
   'R40', 'R50', 'R60', 'R80', 'R200', 'R300', 'R400', 'R700'
 ];
 
+const SEARCH_HIGHCPU_TIERS = [
+  'S20_HIGHCPU_NVME', 'S30_HIGHCPU_NVME', 'S40_HIGHCPU_NVME',
+  'S50_HIGHCPU_NVME', 'S60_HIGHCPU_NVME', 'S80_HIGHCPU_NVME'
+];
+
+const SEARCH_LOWCPU_TIERS = [
+  'S30_LOWCPU_NVME', 'S40_LOWCPU_NVME', 'S50_LOWCPU_NVME', 'S60_LOWCPU_NVME',
+  'S80_LOWCPU_NVME', 'S90_LOWCPU_NVME', 'S100_LOWCPU_NVME', 'S110_LOWCPU_NVME'
+];
+
 const INSTANCE_TIER_ORDER = [
   'M0', 'M2', 'M5', 'FLEX'
 ].concat(DEDICATED_M_TIERS, DEDICATED_R_TIERS);
@@ -101,14 +112,29 @@ function stepInstanceTier(currentTier, delta) {
   return ladder[nextIdx] + (isNvme ? '_NVME' : '');
 }
 
+function stepSearchTier(currentTier, delta) {
+  if (!currentTier || !delta) return null;
+  const upper = String(currentTier).toUpperCase();
+  const ladder = SEARCH_HIGHCPU_TIERS.indexOf(upper) !== -1
+    ? SEARCH_HIGHCPU_TIERS
+    : (SEARCH_LOWCPU_TIERS.indexOf(upper) !== -1 ? SEARCH_LOWCPU_TIERS : null);
+  if (!ladder) return null;
+  const idx = ladder.indexOf(upper);
+  const nextIdx = Math.max(0, Math.min(ladder.length - 1, idx + delta));
+  return ladder[nextIdx];
+}
+
 module.exports = {
   DEFAULT_CONFIG,
   APP_SERVICES_REGIONS,
   OUTBOUND_IP_DOCS_URL,
   DEDICATED_M_TIERS,
   DEDICATED_R_TIERS,
+  SEARCH_HIGHCPU_TIERS,
+  SEARCH_LOWCPU_TIERS,
   INSTANCE_TIER_ORDER,
-  stepInstanceTier
+  stepInstanceTier,
+  stepSearchTier
 };
 
 } };
@@ -319,7 +345,12 @@ const CONTROL_KEYS = {
   sched_enabled: true,
   sched_tz: true,
   sched_dry_run: true,
-  sched_preset: true
+  sched_preset: true,
+  sched_snooze_until: true,
+  sched_min_tier: true,
+  sched_max_tier: true,
+  sched_analytics_min_tier: true,
+  sched_analytics_max_tier: true
 };
 
 function parseTime(token) {
@@ -429,6 +460,7 @@ function coercePrimitive(valStr) {
 }
 
 const TIER_NAME_RE = /^[mr]\d+(_nvme)?$/i;
+const SEARCH_TIER_NAME_RE = /^s\d+_(highcpu|lowcpu)_nvme$/i;
 const TIER_DELTA_RE = /^([+-])(\d+)$/;
 
 function parseTierDelta(token) {
@@ -531,6 +563,27 @@ function parseAction(actionStr, presets) {
           if (isNaN(n) || n < 0) return { error: 'Invalid analytics parameter: ' + seg };
           action.analyticsNodes = n;
         }
+      } else if (key === 'search' || key === 'search_tier') {
+        const val = tokens[1] || '';
+        if (val.toLowerCase() === 'up' || val.toLowerCase() === 'down') {
+          const rawSteps = tokens[2] !== undefined ? tokens[2] : '1';
+          if (!/^\d+$/.test(rawSteps)) return { error: 'Invalid search tier step count: ' + seg };
+          const steps = parseInt(rawSteps, 10);
+          if (steps <= 0) return { error: 'Search tier step count must be positive: ' + seg };
+          action.searchTierDelta = val.toLowerCase() === 'up' ? steps : -steps;
+        } else if (TIER_DELTA_RE.test(val)) {
+          const d = parseTierDelta(val);
+          if (d.error) return { error: d.error };
+          action.searchTierDelta = d.delta;
+        } else if (SEARCH_TIER_NAME_RE.test(val)) {
+          action.searchInstanceSize = val.toUpperCase();
+        } else {
+          return { error: 'Invalid search tier value: ' + seg };
+        }
+      } else if (key === 'search_nodes') {
+        const n = parseInt(tokens[1], 10);
+        if (isNaN(n) || n < 2) return { error: 'Invalid search nodes (minimum 2): ' + seg };
+        action.searchNodes = n;
       } else if (key === 'region') {
         action.regionName = (tokens[1] || '').toUpperCase();
       } else if (key === 'autoscale') {
@@ -588,6 +641,8 @@ function parseClusterTags(tags, presets) {
     enabled: true,
     timezone: 'UTC',
     dryRun: null,
+    snoozeUntil: null,
+    bounds: {},
     rules: [],
     warnings: [],
     rawTags: {}
@@ -619,6 +674,30 @@ function parseClusterTags(tags, presets) {
     } else if (key === 'sched_preset') {
       hasAnySchedTag = true;
       presetNames = val.split(';').map(function (s) { return s.trim(); }).filter(Boolean);
+    } else if (key === 'sched_snooze_until') {
+      hasAnySchedTag = true;
+      const parsedSnooze = parseSchedule('ONCE ' + val);
+      if (parsedSnooze.error) {
+        result.warnings.push('Invalid sched_snooze_until "' + val + '": ' + parsedSnooze.error);
+      } else {
+        result.snoozeUntil = parsedSnooze;
+      }
+    } else if (key === 'sched_min_tier') {
+      hasAnySchedTag = true;
+      if (TIER_NAME_RE.test(val)) result.bounds.minTier = val.toUpperCase();
+      else result.warnings.push('Invalid sched_min_tier "' + val + '"');
+    } else if (key === 'sched_max_tier') {
+      hasAnySchedTag = true;
+      if (TIER_NAME_RE.test(val)) result.bounds.maxTier = val.toUpperCase();
+      else result.warnings.push('Invalid sched_max_tier "' + val + '"');
+    } else if (key === 'sched_analytics_min_tier') {
+      hasAnySchedTag = true;
+      if (TIER_NAME_RE.test(val)) result.bounds.analyticsMinTier = val.toUpperCase();
+      else result.warnings.push('Invalid sched_analytics_min_tier "' + val + '"');
+    } else if (key === 'sched_analytics_max_tier') {
+      hasAnySchedTag = true;
+      if (TIER_NAME_RE.test(val)) result.bounds.analyticsMaxTier = val.toUpperCase();
+      else result.warnings.push('Invalid sched_analytics_max_tier "' + val + '"');
     }
   }
 
@@ -941,7 +1020,7 @@ module.exports = {
 __modules["patchBuilder"] = { loaded: false, exports: null, fn: function(require, module, exports) {
 'use strict';
 
-const { stepInstanceTier } = require('./constants');
+const { stepInstanceTier, stepSearchTier } = require('./constants');
 
 function cloneDeep(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -1213,8 +1292,49 @@ function buildClusterPatch(cluster, action) {
   return { isNoOp: true, patch: {}, summary: 'No-op', diff: {} };
 }
 
+function buildSearchDeploymentPatch(deployment, action) {
+  const existingSpecs = (deployment && Array.isArray(deployment.specs)) ? deployment.specs : [];
+  if (existingSpecs.length === 0) {
+    return { isNoOp: true, patch: {}, summary: 'No search deployment found', diff: {} };
+  }
+  const nextSpecs = cloneDeep(existingSpecs).map(function (s) {
+    return { instanceSize: s.instanceSize, nodeCount: s.nodeCount };
+  });
+  const diff = {};
+  let changed = false;
+  let resolvedTarget = action.searchInstanceSize || null;
+
+  for (let i = 0; i < nextSpecs.length; i++) {
+    const sp = nextSpecs[i];
+    const targetSize = action.searchInstanceSize ||
+      (action.searchTierDelta ? stepSearchTier(sp.instanceSize, action.searchTierDelta) : null);
+    if (targetSize) resolvedTarget = targetSize;
+    if (targetSize && sp.instanceSize !== targetSize) {
+      diff['search.instanceSize[' + i + ']'] = { before: sp.instanceSize, after: targetSize };
+      sp.instanceSize = targetSize;
+      changed = true;
+    }
+    if (action.searchNodes !== undefined && sp.nodeCount !== action.searchNodes) {
+      diff['search.nodeCount[' + i + ']'] = { before: sp.nodeCount, after: action.searchNodes };
+      sp.nodeCount = action.searchNodes;
+      changed = true;
+    }
+  }
+
+  const parts = [];
+  if (resolvedTarget) parts.push('search tier to ' + resolvedTarget);
+  if (action.searchNodes !== undefined) parts.push('search nodes to ' + action.searchNodes);
+  return {
+    isNoOp: !changed,
+    patch: changed ? { specs: nextSpecs } : {},
+    summary: parts.length > 0 ? 'Scale ' + parts.join(', ') : 'Scale search nodes',
+    diff: diff
+  };
+}
+
 module.exports = {
   buildClusterPatch,
+  buildSearchDeploymentPatch,
   isDedicatedCluster,
   setDotPath,
   getDotPath
@@ -1252,7 +1372,48 @@ function isProtectedCluster(cluster, config) {
   return false;
 }
 
-function validateActionAgainstPolicy(action, config, cluster) {
+function resolveEffectiveBounds(cluster, rc, cfg, bounds, isAnalytics) {
+  const b = bounds || {};
+  let minTier = isAnalytics ? (b.analyticsMinTier || null) : (b.minTier || null);
+  let maxTier = isAnalytics ? (b.analyticsMaxTier || null) : (b.maxTier || null);
+
+  // Fallback to cluster's existing auto-scaling compute bounds when explicit tag bounds are not set
+  if (rc) {
+    const autoCfg = isAnalytics ? rc.analyticsAutoScaling : rc.autoScaling;
+    if (autoCfg && autoCfg.compute && autoCfg.compute.enabled) {
+      if (!minTier && autoCfg.compute.minInstanceSize) minTier = autoCfg.compute.minInstanceSize;
+      if (!maxTier && autoCfg.compute.maxInstanceSize) maxTier = autoCfg.compute.maxInstanceSize;
+    }
+  }
+
+  // Always respect org-wide config.maxInstanceSize as the hard ceiling
+  if (cfg && cfg.maxInstanceSize) {
+    if (!maxTier || (tierRank(cfg.maxInstanceSize) !== -1 && tierRank(maxTier) > tierRank(cfg.maxInstanceSize))) {
+      maxTier = cfg.maxInstanceSize;
+    }
+  }
+  return { minTier: minTier, maxTier: maxTier };
+}
+
+function checkTierAgainstBounds(tier, bounds, label) {
+  const rank = tierRank(tier);
+  if (rank === -1) return null;
+  if (bounds.maxTier) {
+    const maxR = tierRank(bounds.maxTier);
+    if (maxR !== -1 && rank > maxR) {
+      return label + ' "' + tier + '" exceeds max bound "' + bounds.maxTier + '"';
+    }
+  }
+  if (bounds.minTier) {
+    const minR = tierRank(bounds.minTier);
+    if (minR !== -1 && rank < minR) {
+      return label + ' "' + tier + '" is below min bound "' + bounds.minTier + '"';
+    }
+  }
+  return null;
+}
+
+function validateActionAgainstPolicy(action, config, cluster, clusterBounds) {
   const cfg = config || {};
 
   // Protected cluster check
@@ -1266,58 +1427,55 @@ function validateActionAgainstPolicy(action, config, cluster) {
     }
   }
 
-  // Spend caps on scale
+  // Spend caps & min/max bounds on scale
   if (action.type === 'scale') {
-    const maxRank = cfg.maxInstanceSize ? tierRank(cfg.maxInstanceSize) : -1;
-    if (action.instanceSize && maxRank !== -1) {
-      const targetRank = tierRank(action.instanceSize);
-      if (targetRank !== -1 && targetRank > maxRank) {
-        return {
-          allowed: false,
-          reason: 'Requested instanceSize "' + action.instanceSize + '" exceeds maxInstanceSize "' + cfg.maxInstanceSize + '"'
-        };
+    const specs = (cluster && cluster.replicationSpecs) || [];
+    const hasRegions = specs.length > 0;
+
+    if (!hasRegions) {
+      const baseBounds = resolveEffectiveBounds(cluster, null, cfg, clusterBounds, false);
+      const anBounds = resolveEffectiveBounds(cluster, null, cfg, clusterBounds, true);
+      if (action.instanceSize) {
+        const err = checkTierAgainstBounds(action.instanceSize, baseBounds, 'Requested instanceSize');
+        if (err) return { allowed: false, reason: err };
       }
-    }
-    if (action.analyticsInstanceSize && maxRank !== -1) {
-      const targetRank = tierRank(action.analyticsInstanceSize);
-      if (targetRank !== -1 && targetRank > maxRank) {
-        return {
-          allowed: false,
-          reason: 'Requested analyticsInstanceSize "' + action.analyticsInstanceSize + '" exceeds maxInstanceSize "' + cfg.maxInstanceSize + '"'
-        };
+      if (action.analyticsInstanceSize) {
+        const err = checkTierAgainstBounds(action.analyticsInstanceSize, anBounds, 'Requested analyticsInstanceSize');
+        if (err) return { allowed: false, reason: err };
       }
-    }
-    if ((action.tierDelta || action.analyticsTierDelta) && cluster && maxRank !== -1) {
-      const specs = cluster.replicationSpecs || [];
+    } else {
       for (let s = 0; s < specs.length; s++) {
         const rcs = specs[s].regionConfigs || [];
         for (let r = 0; r < rcs.length; r++) {
           const rc = rcs[r];
           if (action.regionName && rc.regionName !== action.regionName) continue;
-          if (action.tierDelta && rc.electableSpecs && rc.electableSpecs.instanceSize) {
-            const resolved = stepInstanceTier(rc.electableSpecs.instanceSize, action.tierDelta);
-            if (resolved && tierRank(resolved) > maxRank) {
-              return {
-                allowed: false,
-                reason: 'Resolved instanceSize "' + resolved + '" exceeds maxInstanceSize "' + cfg.maxInstanceSize + '"'
-              };
-            }
+          const baseBounds = resolveEffectiveBounds(cluster, rc, cfg, clusterBounds, false);
+          const anBounds = resolveEffectiveBounds(cluster, rc, cfg, clusterBounds, true);
+
+          const targetBase = action.instanceSize ||
+            (action.tierDelta && rc.electableSpecs && rc.electableSpecs.instanceSize
+              ? stepInstanceTier(rc.electableSpecs.instanceSize, action.tierDelta)
+              : null);
+          if (targetBase) {
+            const err = checkTierAgainstBounds(targetBase, baseBounds, 'Target instanceSize');
+            if (err) return { allowed: false, reason: err };
           }
-          if (action.analyticsTierDelta && rc.analyticsSpecs && (rc.analyticsSpecs.nodeCount || 0) > 0 && rc.analyticsSpecs.instanceSize) {
-            const resolvedAn = stepInstanceTier(rc.analyticsSpecs.instanceSize, action.analyticsTierDelta);
-            if (resolvedAn && tierRank(resolvedAn) > maxRank) {
-              return {
-                allowed: false,
-                reason: 'Resolved analyticsInstanceSize "' + resolvedAn + '" exceeds maxInstanceSize "' + cfg.maxInstanceSize + '"'
-              };
-            }
+
+          const hasAnalytics = rc.analyticsSpecs && (rc.analyticsSpecs.nodeCount || 0) > 0;
+          const targetAn = action.analyticsInstanceSize ||
+            (action.analyticsTierDelta && hasAnalytics && rc.analyticsSpecs.instanceSize
+              ? stepInstanceTier(rc.analyticsSpecs.instanceSize, action.analyticsTierDelta)
+              : null);
+          if (targetAn) {
+            const err = checkTierAgainstBounds(targetAn, anBounds, 'Target analyticsInstanceSize');
+            if (err) return { allowed: false, reason: err };
           }
         }
       }
     }
+    const maxRank = cfg.maxInstanceSize ? tierRank(cfg.maxInstanceSize) : -1;
     if (action.autoScaling && action.autoScaling.maxInstanceSize && cfg.maxInstanceSize) {
       const autoMax = tierRank(action.autoScaling.maxInstanceSize);
-      const maxRank = tierRank(cfg.maxInstanceSize);
       if (autoMax !== -1 && maxRank !== -1 && autoMax > maxRank) {
         return {
           allowed: false,
@@ -1512,6 +1670,12 @@ function createAtlasApiClient(opts) {
     },
     patchCluster: function (projectId, clusterName, payload) {
       return request('PATCH', '/groups/' + projectId + '/clusters/' + encodeURIComponent(clusterName), payload);
+    },
+    getSearchDeployment: function (projectId, clusterName) {
+      return request('GET', '/groups/' + projectId + '/clusters/' + encodeURIComponent(clusterName) + '/search/deployment');
+    },
+    patchSearchDeployment: function (projectId, clusterName, payload) {
+      return request('PATCH', '/groups/' + projectId + '/clusters/' + encodeURIComponent(clusterName) + '/search/deployment', payload);
     }
   };
 }
@@ -1604,11 +1768,42 @@ module.exports = {
 __modules["notifier"] = { loaded: false, exports: null, fn: function(require, module, exports) {
 'use strict';
 
+function buildHighlights(executions) {
+  const list = Array.isArray(executions) ? executions : [];
+  const highlights = [];
+  for (let i = 0; i < list.length; i++) {
+    const ex = list[i];
+    const hasFallback = Array.isArray(ex.fallbackAttempts) && ex.fallbackAttempts.length > 0;
+    const isPolicyBlock = ex.status === 'skipped' && ex.errorMessage && ex.errorMessage.indexOf('Blocked by security policy') === 0;
+    const isInteresting = ex.status === 'applied' || ex.status === 'error' || ex.status === 'dry_run' || isPolicyBlock || hasFallback;
+    if (!isInteresting) continue;
+    highlights.push({
+      projectName: ex.projectName,
+      clusterName: ex.clusterName,
+      ruleName: ex.ruleName,
+      status: ex.status,
+      actionSummary: ex.actionSummary || null,
+      fallbackCount: hasFallback ? ex.fallbackAttempts.length : 0,
+      errorMessage: ex.errorMessage || null
+    });
+  }
+  return highlights;
+}
+
+function formatHighlightLine(h) {
+  let line = '• [' + h.status.toUpperCase() + '] ' + h.projectName + '/' + h.clusterName + ' (' + h.ruleName + ')';
+  if (h.actionSummary) line += ': ' + h.actionSummary;
+  if (h.fallbackCount > 0) line += ' [fallback after ' + h.fallbackCount + ' attempt(s)]';
+  if (h.errorMessage) line += ' — ' + h.errorMessage;
+  return line;
+}
+
 async function sendWebhookNotification(opts) {
   const webhookUrl = opts.webhookUrl;
   const mode = opts.webhookMode || 'actions_and_errors';
   const summary = opts.summary;
   const http = opts.http;
+  const highlights = buildHighlights(opts.executions);
 
   if (!webhookUrl || mode === 'off' || !http) return { sent: false };
   if (webhookUrl.indexOf('https://') !== 0) {
@@ -1617,13 +1812,16 @@ async function sendWebhookNotification(opts) {
 
   const hasActions = (summary.actionsApplied || 0) > 0 || (summary.dryRunCount || 0) > 0;
   const hasErrors = (summary.errorCount || 0) > 0;
+  const hasPolicyBlocksOrFallbacks = highlights.some(function (h) {
+    return h.fallbackCount > 0 || (h.errorMessage && h.errorMessage.indexOf('Blocked by security policy') === 0);
+  });
 
-  if (mode === 'errors_only' && !hasErrors) return { sent: false };
-  if (mode === 'actions_and_errors' && !hasActions && !hasErrors) return { sent: false };
+  if (mode === 'errors_only' && !hasErrors && !hasPolicyBlocksOrFallbacks) return { sent: false };
+  if (mode === 'actions_and_errors' && !hasActions && !hasErrors && !hasPolicyBlocksOrFallbacks) return { sent: false };
 
   const isSlack = webhookUrl.indexOf('hooks.slack.com') !== -1;
-  const title = 'Atlas Tag Scheduler Run' + (summary.dryRun ? ' (DRY RUN)' : '');
-  const text =
+  const title = 'Atlas Scheduler Run' + (summary.dryRun ? ' (DRY RUN)' : '');
+  const summaryText =
     title + ' | Bucket: ' + summary.bucketKey +
     ' | Scanned: ' + summary.clustersScanned +
     ' | Applied: ' + summary.actionsApplied +
@@ -1631,35 +1829,42 @@ async function sendWebhookNotification(opts) {
     ' | Skipped: ' + summary.skippedCount +
     ' | Errors: ' + summary.errorCount;
 
+  const detailLines = highlights.slice(0, 15).map(formatHighlightLine);
+  const fullText = detailLines.length > 0 ? summaryText + '\n' + detailLines.join('\n') : summaryText;
+
   const body = isSlack
     ? {
-        text: text,
+        text: fullText,
         blocks: [
           { type: 'header', text: { type: 'plain_text', text: title } },
-          { type: 'section', text: { type: 'mrkdwn', text: text } }
-        ]
+          { type: 'section', text: { type: 'mrkdwn', text: summaryText } }
+        ].concat(
+          detailLines.length > 0
+            ? [{ type: 'section', text: { type: 'mrkdwn', text: detailLines.join('\n') } }]
+            : []
+        )
       }
-    : { event: 'atlas_scheduler_run', summary: summary };
+    : { event: 'atlas_scheduler_run', summary: summary, highlights: highlights };
 
   await http.post({
     url: webhookUrl,
     headers: { 'Content-Type': ['application/json'] },
-    body: body,
-    encodeBodyAsJSON: true
+    body: JSON.stringify(body)
   });
-  return { sent: true };
+  return { sent: true, highlightCount: highlights.length };
 }
 
 module.exports = {
-  sendWebhookNotification
+  sendWebhookNotification,
+  buildHighlights
 };
 
 } };
 __modules["schedulerEngine"] = { loaded: false, exports: null, fn: function(require, module, exports) {
 'use strict';
 
-const { DEFAULT_CONFIG, stepInstanceTier } = require('./constants');
-const { formatLocalTimestamp } = require('./timezone');
+const { DEFAULT_CONFIG, stepInstanceTier, stepSearchTier } = require('./constants');
+const { formatLocalTimestamp, localToUtcDate } = require('./timezone');
 const { parseClusterTags } = require('./tagParser');
 const {
   getEvaluationWindow,
@@ -1667,7 +1872,7 @@ const {
   resolveConflicts,
   generateUpcomingEvents
 } = require('./scheduleEvaluator');
-const { buildClusterPatch, isDedicatedCluster } = require('./patchBuilder');
+const { buildClusterPatch, buildSearchDeploymentPatch, isDedicatedCluster } = require('./patchBuilder');
 const { validateActionAgainstPolicy, redactSecrets } = require('./securityPolicy');
 const { sendWebhookNotification } = require('./notifier');
 
@@ -1690,6 +1895,52 @@ function shouldIncludeCluster(clusterName, config) {
     return false;
   }
   return true;
+}
+
+function resolveSnoozeUntilDate(parsed) {
+  if (!parsed || !parsed.snoozeUntil) return null;
+  const s = parsed.snoozeUntil;
+  return localToUtcDate(
+    { year: s.year, month: s.month, day: s.day, hour: s.hour, minute: s.minute },
+    s.timezone || parsed.timezone || 'UTC'
+  );
+}
+
+function findActiveBlackout(nowDate, config) {
+  const list = (config && Array.isArray(config.blackoutWindows)) ? config.blackoutWindows : [];
+  const t = nowDate.getTime();
+  for (let i = 0; i < list.length; i++) {
+    const bw = list[i];
+    if (!bw || !bw.start || !bw.end) continue;
+    const startMs = new Date(bw.start).getTime();
+    const endMs = new Date(bw.end).getTime();
+    if (!isNaN(startMs) && !isNaN(endMs) && t >= startMs && t < endMs) {
+      return bw;
+    }
+  }
+  return null;
+}
+
+function isSearchScaleAction(action) {
+  return Boolean(action && action.type === 'scale' && (action.searchInstanceSize || action.searchTierDelta || action.searchNodes !== undefined));
+}
+
+function findExpiredOnceTagKeys(parsed, windowStart) {
+  const expired = [];
+  const startMs = windowStart.getTime();
+  for (let i = 0; i < parsed.rules.length; i++) {
+    const r = parsed.rules[i];
+    if (!r.tagKey || r.isPreset || !r.schedule || r.schedule.type !== 'ONCE') continue;
+    const s = r.schedule;
+    const targetUtc = localToUtcDate(
+      { year: s.year, month: s.month, day: s.day, hour: s.hour, minute: s.minute },
+      s.timezone || parsed.timezone || 'UTC'
+    );
+    if (targetUtc && targetUtc.getTime() < startMs) {
+      expired.push(r.tagKey);
+    }
+  }
+  return expired;
 }
 
 function classifyTierPatchError(msg) {
@@ -1761,6 +2012,12 @@ function stepActionForFallback(action, step) {
   } else if (next.analyticsInstanceSize) {
     const stepped = stepInstanceTier(next.analyticsInstanceSize, step);
     if (stepped) next.analyticsInstanceSize = stepped;
+  }
+  if (next.searchTierDelta) {
+    next.searchTierDelta += step;
+  } else if (next.searchInstanceSize) {
+    const stepped = stepSearchTier(next.searchInstanceSize, step);
+    if (stepped) next.searchInstanceSize = stepped;
   }
   return next;
 }
@@ -1839,11 +2096,30 @@ async function runScheduler(opts) {
       }
       if (!parsed.enabled || parsed.rules.length === 0) continue;
 
+      const effectiveDryRun = parsed.dryRun !== null ? parsed.dryRun : Boolean(config.dryRun);
+
+      // Auto-cleanup of expired ONCE tags (when enabled, cluster is IDLE, and not dry-run)
+      if (config.autoCleanupOneTimeTags && !effectiveDryRun && (!cluster.stateName || cluster.stateName === 'IDLE')) {
+        const expiredKeys = findExpiredOnceTagKeys(parsed, win.windowStart);
+        if (expiredKeys.length > 0) {
+          const remainingTags = (cluster.tags || []).filter(function (t) {
+            return expiredKeys.indexOf(String(t.key || '').trim()) === -1;
+          });
+          try {
+            await api.patchCluster(proj.id, cluster.name, { tags: remainingTags });
+            cluster.tags = remainingTags;
+          } catch (cleanErr) {
+            warnings.push(proj.name + '/' + cluster.name + ': failed to clean expired ONCE tags: ' + cleanErr.message);
+          }
+        }
+      }
+
       const matched = evaluateRulesForWindow(parsed.rules, win, parsed.timezone);
       if (matched.length === 0) continue;
 
+      const snoozeUntilDate = resolveSnoozeUntilDate(parsed);
+      const activeBlackout = findActiveBlackout(now, config);
       const resolved = resolveConflicts(matched);
-      const effectiveDryRun = parsed.dryRun !== null ? parsed.dryRun : Boolean(config.dryRun);
 
       for (let r = 0; r < resolved.length; r++) {
         const rule = resolved[r];
@@ -1865,6 +2141,22 @@ async function runScheduler(opts) {
           scheduleType: rule.schedule.type === 'ONCE' ? 'one-time' : 'recurring',
           status: 'skipped'
         };
+
+        // Snooze & blackout checks
+        if (snoozeUntilDate && now.getTime() < snoozeUntilDate.getTime()) {
+          execRecord.status = 'skipped';
+          execRecord.errorMessage = 'Cluster snoozed until ' + snoozeUntilDate.toISOString();
+          skippedCount += 1;
+          executions.push(execRecord);
+          continue;
+        }
+        if (activeBlackout) {
+          execRecord.status = 'skipped';
+          execRecord.errorMessage = 'Active blackout window' + (activeBlackout.reason ? ': ' + activeBlackout.reason : '');
+          skippedCount += 1;
+          executions.push(execRecord);
+          continue;
+        }
 
         // Guardrails
         if (!isDedicatedCluster(cluster)) {
@@ -1889,11 +2181,88 @@ async function runScheduler(opts) {
           continue;
         }
 
-        const policy = validateActionAgainstPolicy(rule.action, config, cluster);
+        const policy = validateActionAgainstPolicy(rule.action, config, cluster, parsed.bounds);
         if (!policy.allowed) {
           execRecord.status = 'skipped';
           execRecord.errorMessage = 'Blocked by security policy: ' + policy.reason;
           skippedCount += 1;
+          executions.push(execRecord);
+          continue;
+        }
+
+        // Dedicated Atlas Search node scaling (separate Atlas endpoint)
+        if (isSearchScaleAction(rule.action) && typeof api.getSearchDeployment === 'function' && typeof api.patchSearchDeployment === 'function') {
+          let searchDeployment = null;
+          try {
+            searchDeployment = await api.getSearchDeployment(proj.id, cluster.name);
+          } catch (sErr) {
+            execRecord.status = 'error';
+            execRecord.errorMessage = 'Failed to fetch search deployment: ' + sErr.message;
+            errorCount += 1;
+            executions.push(execRecord);
+            continue;
+          }
+          const searchBuilt = buildSearchDeploymentPatch(searchDeployment, rule.action);
+          execRecord.actionSummary = searchBuilt.summary;
+          execRecord.patchPayload = redactSecrets(searchBuilt.patch);
+          execRecord.diff = redactSecrets(searchBuilt.diff);
+          if (searchBuilt.isNoOp) {
+            execRecord.status = 'skipped';
+            execRecord.errorMessage = 'No-op: search deployment already in desired state';
+            skippedCount += 1;
+            executions.push(execRecord);
+            continue;
+          }
+          if (effectiveDryRun) {
+            execRecord.status = 'dry_run';
+            dryRunCount += 1;
+            executions.push(execRecord);
+            continue;
+          }
+          try {
+            let activeAction = rule.action;
+            let activeBuilt = searchBuilt;
+            const searchDir = rule.action.searchTierDelta ? (rule.action.searchTierDelta > 0 ? 1 : -1) : 1;
+            const fallbackAttempts = [];
+            for (let attempt = 0; attempt < 10; attempt++) {
+              try {
+                await api.patchSearchDeployment(proj.id, cluster.name, activeBuilt.patch);
+                execRecord.actionSummary = activeBuilt.summary;
+                execRecord.patchPayload = redactSecrets(activeBuilt.patch);
+                execRecord.diff = redactSecrets(activeBuilt.diff);
+                if (fallbackAttempts.length > 0) execRecord.fallbackAttempts = fallbackAttempts;
+                execRecord.status = 'applied';
+                actionsApplied += 1;
+                newLockKeys.push(lockKey);
+                lockSet[lockKey] = true;
+                break;
+              } catch (err) {
+                const errKind = classifyTierPatchError(err.message);
+                const stepDir = getFallbackStepDirection(searchDir, errKind);
+                if (!stepDir) {
+                  if (fallbackAttempts.length > 0) execRecord.fallbackAttempts = fallbackAttempts;
+                  throw err;
+                }
+                fallbackAttempts.push({ summary: activeBuilt.summary, reason: errKind, error: err.message });
+                const nextAction = stepActionForFallback(activeAction, stepDir);
+                if (searchDir < 0 && activeAction.searchTierDelta && nextAction.searchTierDelta === 0) {
+                  execRecord.fallbackAttempts = fallbackAttempts;
+                  throw new Error(err.message + ' (no lower search tier with capacity available)');
+                }
+                const nextBuilt = buildSearchDeploymentPatch(searchDeployment, nextAction);
+                if (nextBuilt.isNoOp || JSON.stringify(nextBuilt.patch) === JSON.stringify(activeBuilt.patch)) {
+                  execRecord.fallbackAttempts = fallbackAttempts;
+                  throw new Error(err.message + ' (no further search tier available on ladder)');
+                }
+                activeAction = nextAction;
+                activeBuilt = nextBuilt;
+              }
+            }
+          } catch (err) {
+            execRecord.status = 'error';
+            execRecord.errorMessage = err.message;
+            errorCount += 1;
+          }
           executions.push(execRecord);
           continue;
         }
@@ -1955,7 +2324,7 @@ async function runScheduler(opts) {
                 execRecord.fallbackAttempts = fallbackAttempts;
                 throw new Error(err.message + ' (no lower tier with capacity available)');
               }
-              const nextPolicy = validateActionAgainstPolicy(nextAction, config, cluster);
+              const nextPolicy = validateActionAgainstPolicy(nextAction, config, cluster, parsed.bounds);
               if (!nextPolicy.allowed) {
                 execRecord.fallbackAttempts = fallbackAttempts;
                 throw new Error(err.message + ' (fallback stopped by policy: ' + nextPolicy.reason + ')');
@@ -2008,6 +2377,7 @@ async function runScheduler(opts) {
         webhookUrl: opts.webhookUrl,
         webhookMode: config.webhookMode,
         summary: runSummary,
+        executions: executions,
         http: opts.http
       });
     } catch (e) {
@@ -2054,14 +2424,22 @@ async function previewUpcomingEvents(opts) {
       if (!parsed.enabled || parsed.rules.length === 0) continue;
       clustersWithSchedules += 1;
 
+      const snoozeUntilDate = resolveSnoozeUntilDate(parsed);
       const upcoming = generateUpcomingEvents(parsed.rules, now, days, parsed.timezone);
       for (let u = 0; u < upcoming.length; u++) {
         const ev = upcoming[u];
         const built = buildClusterPatch(cluster, ev.rule.action);
-        const policy = validateActionAgainstPolicy(ev.rule.action, config, cluster);
+        const policy = validateActionAgainstPolicy(ev.rule.action, config, cluster, parsed.bounds);
         const evWarnings = [];
 
         if (!policy.allowed) evWarnings.push('Security policy would block: ' + policy.reason);
+        if (snoozeUntilDate && ev.timestampUtc.getTime() < snoozeUntilDate.getTime()) {
+          evWarnings.push('Cluster snoozed until ' + snoozeUntilDate.toISOString());
+        }
+        const bw = findActiveBlackout(ev.timestampUtc, config);
+        if (bw) {
+          evWarnings.push('Falls inside blackout window' + (bw.reason ? ': ' + bw.reason : ''));
+        }
         if (!isDedicatedCluster(cluster)) evWarnings.push('Shared/Free/Flex cluster cannot be mutated');
         if (cluster.paused && ev.rule.action.type !== 'resume' && ev.rule.action.type !== 'pause') {
           evWarnings.push('Cluster is currently paused; ensure a resume runs before this event');

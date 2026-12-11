@@ -87,15 +87,18 @@ Format: `<when>@<action>`
   - **Scale Compute / Storage / Nodes / Auto-scaling:**
     - Explicit base (electable) tier: `scale M40`, `scale tier M40`
     - Relative base tier steps: `scale +1`, `scale +2`, `scale -1`, `scale -2`, `scale up 2`, `scale down 2` (steps within the cluster's dedicated `M10`–`M700` or `R40`–`R700` ladder, preserving `_NVME`, clamping at `M10`/`R40`, and enforcing `maxInstanceSize`)
-    - Analytics-only tier scaling (without changing the base electable tier): `scale analytics_tier M40`, `scale analytics M40`, `scale analytics_tier +1`, `scale analytics_tier -2`, `scale analytics up 2`, `scale analytics down 1` (applies only to regions with active analytics nodes `nodeCount > 0`, and enforces `maxInstanceSize`)
+    - Analytics-only tier scaling (without changing the base electable tier): `scale analytics_tier M40`, `scale analytics M40`, `scale analytics_tier +1`, `scale analytics_tier -2`, `scale analytics up 2`, `scale analytics down 1` (applies only to regions with active analytics nodes `nodeCount > 0`, and enforces bounds)
+    - Dedicated Atlas Search node scaling (via `/search/deployment`): `scale search S30_HIGHCPU_NVME`, `scale search +1`, `scale search -1`, `scale search up 2`, `scale search down 1`, `scale search_nodes 4` (with automatic tier fallback on capacity/invalid tier errors)
+    - Symmetric sharded clusters: scaling applies uniformly to every shard in `replicationSpecs` (asymmetric shard scaling is intentionally excluded in Phase 1 to preserve Atlas UI editability)
     - Storage & IOPS: `scale M30;disk 200;iops 3000`
     - Node counts: `scale M40;nodes 5;ro 2;analytics 1`
     - Compute auto-scaling: `scale M20;autoscale M10-M60` or `scale M10;autoscale off`
     - Optional region filter: `scale M40;region US_EAST_1`
+  - **Control Tags for Snooze & Scale Bounds:**
+    - `sched_snooze_until` = `YYYY-MM-DD HH.MM [TZ]` — temporarily pauses all scheduled mutations on that cluster until the specified time (plus org-wide `blackoutWindows: [{ start, end, reason }]` in `SCHEDULER_CONFIG`).
+    - `sched_min_tier` / `sched_max_tier` and `sched_analytics_min_tier` / `sched_analytics_max_tier` — per-cluster min/max tier bounds; when omitted, automatically inherits the cluster's existing `autoScaling.compute` / `analyticsAutoScaling.compute` min/max bounds (still capped by org-wide `maxInstanceSize`).
   - **Arbitrary Cluster Parameters (dot-path `PATCH`, subject to security policy):**
-    - `patch backupEnabled true;pitEnabled true`
     - `patch diskWarmingMode FULLY_WARMED`
-    - `patch biConnector.enabled true;biConnector.readPreference secondary`
   - **Named Patch Preset:** `preset <presetName>` (references a raw Atlas Admin API v2 `PATCH` JSON object in `SCHEDULER_PRESETS`).
 
 ---

@@ -28,7 +28,48 @@ function isProtectedCluster(cluster, config) {
   return false;
 }
 
-function validateActionAgainstPolicy(action, config, cluster) {
+function resolveEffectiveBounds(cluster, rc, cfg, bounds, isAnalytics) {
+  const b = bounds || {};
+  let minTier = isAnalytics ? (b.analyticsMinTier || null) : (b.minTier || null);
+  let maxTier = isAnalytics ? (b.analyticsMaxTier || null) : (b.maxTier || null);
+
+  // Fallback to cluster's existing auto-scaling compute bounds when explicit tag bounds are not set
+  if (rc) {
+    const autoCfg = isAnalytics ? rc.analyticsAutoScaling : rc.autoScaling;
+    if (autoCfg && autoCfg.compute && autoCfg.compute.enabled) {
+      if (!minTier && autoCfg.compute.minInstanceSize) minTier = autoCfg.compute.minInstanceSize;
+      if (!maxTier && autoCfg.compute.maxInstanceSize) maxTier = autoCfg.compute.maxInstanceSize;
+    }
+  }
+
+  // Always respect org-wide config.maxInstanceSize as the hard ceiling
+  if (cfg && cfg.maxInstanceSize) {
+    if (!maxTier || (tierRank(cfg.maxInstanceSize) !== -1 && tierRank(maxTier) > tierRank(cfg.maxInstanceSize))) {
+      maxTier = cfg.maxInstanceSize;
+    }
+  }
+  return { minTier: minTier, maxTier: maxTier };
+}
+
+function checkTierAgainstBounds(tier, bounds, label) {
+  const rank = tierRank(tier);
+  if (rank === -1) return null;
+  if (bounds.maxTier) {
+    const maxR = tierRank(bounds.maxTier);
+    if (maxR !== -1 && rank > maxR) {
+      return label + ' "' + tier + '" exceeds max bound "' + bounds.maxTier + '"';
+    }
+  }
+  if (bounds.minTier) {
+    const minR = tierRank(bounds.minTier);
+    if (minR !== -1 && rank < minR) {
+      return label + ' "' + tier + '" is below min bound "' + bounds.minTier + '"';
+    }
+  }
+  return null;
+}
+
+function validateActionAgainstPolicy(action, config, cluster, clusterBounds) {
   const cfg = config || {};
 
   // Protected cluster check
@@ -42,58 +83,55 @@ function validateActionAgainstPolicy(action, config, cluster) {
     }
   }
 
-  // Spend caps on scale
+  // Spend caps & min/max bounds on scale
   if (action.type === 'scale') {
-    const maxRank = cfg.maxInstanceSize ? tierRank(cfg.maxInstanceSize) : -1;
-    if (action.instanceSize && maxRank !== -1) {
-      const targetRank = tierRank(action.instanceSize);
-      if (targetRank !== -1 && targetRank > maxRank) {
-        return {
-          allowed: false,
-          reason: 'Requested instanceSize "' + action.instanceSize + '" exceeds maxInstanceSize "' + cfg.maxInstanceSize + '"'
-        };
+    const specs = (cluster && cluster.replicationSpecs) || [];
+    const hasRegions = specs.length > 0;
+
+    if (!hasRegions) {
+      const baseBounds = resolveEffectiveBounds(cluster, null, cfg, clusterBounds, false);
+      const anBounds = resolveEffectiveBounds(cluster, null, cfg, clusterBounds, true);
+      if (action.instanceSize) {
+        const err = checkTierAgainstBounds(action.instanceSize, baseBounds, 'Requested instanceSize');
+        if (err) return { allowed: false, reason: err };
       }
-    }
-    if (action.analyticsInstanceSize && maxRank !== -1) {
-      const targetRank = tierRank(action.analyticsInstanceSize);
-      if (targetRank !== -1 && targetRank > maxRank) {
-        return {
-          allowed: false,
-          reason: 'Requested analyticsInstanceSize "' + action.analyticsInstanceSize + '" exceeds maxInstanceSize "' + cfg.maxInstanceSize + '"'
-        };
+      if (action.analyticsInstanceSize) {
+        const err = checkTierAgainstBounds(action.analyticsInstanceSize, anBounds, 'Requested analyticsInstanceSize');
+        if (err) return { allowed: false, reason: err };
       }
-    }
-    if ((action.tierDelta || action.analyticsTierDelta) && cluster && maxRank !== -1) {
-      const specs = cluster.replicationSpecs || [];
+    } else {
       for (let s = 0; s < specs.length; s++) {
         const rcs = specs[s].regionConfigs || [];
         for (let r = 0; r < rcs.length; r++) {
           const rc = rcs[r];
           if (action.regionName && rc.regionName !== action.regionName) continue;
-          if (action.tierDelta && rc.electableSpecs && rc.electableSpecs.instanceSize) {
-            const resolved = stepInstanceTier(rc.electableSpecs.instanceSize, action.tierDelta);
-            if (resolved && tierRank(resolved) > maxRank) {
-              return {
-                allowed: false,
-                reason: 'Resolved instanceSize "' + resolved + '" exceeds maxInstanceSize "' + cfg.maxInstanceSize + '"'
-              };
-            }
+          const baseBounds = resolveEffectiveBounds(cluster, rc, cfg, clusterBounds, false);
+          const anBounds = resolveEffectiveBounds(cluster, rc, cfg, clusterBounds, true);
+
+          const targetBase = action.instanceSize ||
+            (action.tierDelta && rc.electableSpecs && rc.electableSpecs.instanceSize
+              ? stepInstanceTier(rc.electableSpecs.instanceSize, action.tierDelta)
+              : null);
+          if (targetBase) {
+            const err = checkTierAgainstBounds(targetBase, baseBounds, 'Target instanceSize');
+            if (err) return { allowed: false, reason: err };
           }
-          if (action.analyticsTierDelta && rc.analyticsSpecs && (rc.analyticsSpecs.nodeCount || 0) > 0 && rc.analyticsSpecs.instanceSize) {
-            const resolvedAn = stepInstanceTier(rc.analyticsSpecs.instanceSize, action.analyticsTierDelta);
-            if (resolvedAn && tierRank(resolvedAn) > maxRank) {
-              return {
-                allowed: false,
-                reason: 'Resolved analyticsInstanceSize "' + resolvedAn + '" exceeds maxInstanceSize "' + cfg.maxInstanceSize + '"'
-              };
-            }
+
+          const hasAnalytics = rc.analyticsSpecs && (rc.analyticsSpecs.nodeCount || 0) > 0;
+          const targetAn = action.analyticsInstanceSize ||
+            (action.analyticsTierDelta && hasAnalytics && rc.analyticsSpecs.instanceSize
+              ? stepInstanceTier(rc.analyticsSpecs.instanceSize, action.analyticsTierDelta)
+              : null);
+          if (targetAn) {
+            const err = checkTierAgainstBounds(targetAn, anBounds, 'Target analyticsInstanceSize');
+            if (err) return { allowed: false, reason: err };
           }
         }
       }
     }
+    const maxRank = cfg.maxInstanceSize ? tierRank(cfg.maxInstanceSize) : -1;
     if (action.autoScaling && action.autoScaling.maxInstanceSize && cfg.maxInstanceSize) {
       const autoMax = tierRank(action.autoScaling.maxInstanceSize);
-      const maxRank = tierRank(cfg.maxInstanceSize);
       if (autoMax !== -1 && maxRank !== -1 && autoMax > maxRank) {
         return {
           allowed: false,

@@ -338,4 +338,131 @@ describe('schedulerEngine', () => {
     assert.equal(res.errorCount, 0);
     assert.deepEqual(attemptedSizes, ['M60', 'M80']);
   });
+
+  it('skips execution when cluster is snoozed or inside a blackout window', async () => {
+    const api = {
+      listProjects: async () => [{ id: 'p1', name: 'Prod' }],
+      listClusters: async () => [
+        {
+          name: 'snoozed-c',
+          stateName: 'IDLE',
+          paused: false,
+          tags: [
+            { key: 'sched_snooze_until', value: '2026-12-12 00.00' },
+            { key: 'sched_down', value: 'DAILY 20.00@scale -1' }
+          ],
+          replicationSpecs: [
+            { regionConfigs: [{ providerName: 'AWS', regionName: 'US_EAST_1', priority: 7, electableSpecs: { instanceSize: 'M40', nodeCount: 3 } }] }
+          ]
+        }
+      ],
+      patchCluster: async () => { throw new Error('should not patch while snoozed'); }
+    };
+    const stateStore = createMockStateStore();
+    const res = await runScheduler({
+      api,
+      stateStore,
+      config: { dryRun: false },
+      now: new Date('2026-12-11T20:05:00Z')
+    });
+    assert.equal(res.actionsApplied, 0);
+    assert.equal(res.skippedCount, 1);
+    assert.match(stateStore.executions[0].errorMessage, /snoozed until/i);
+
+    const bwState = createMockStateStore();
+    const bwApi = {
+      listProjects: async () => [{ id: 'p1', name: 'Prod' }],
+      listClusters: async () => [
+        {
+          name: 'bw-c',
+          stateName: 'IDLE',
+          paused: false,
+          tags: [{ key: 'sched_down', value: 'DAILY 20.00@scale -1' }],
+          replicationSpecs: [
+            { regionConfigs: [{ providerName: 'AWS', regionName: 'US_EAST_1', priority: 7, electableSpecs: { instanceSize: 'M40', nodeCount: 3 } }] }
+          ]
+        }
+      ],
+      patchCluster: async () => { throw new Error('should not patch during blackout'); }
+    };
+    const bwRes = await runScheduler({
+      api: bwApi,
+      stateStore: bwState,
+      config: {
+        dryRun: false,
+        blackoutWindows: [{ start: '2026-12-11T00:00:00Z', end: '2026-12-12T00:00:00Z', reason: 'Year-end freeze' }]
+      },
+      now: new Date('2026-12-11T20:05:00Z')
+    });
+    assert.equal(bwRes.actionsApplied, 0);
+    assert.equal(bwRes.skippedCount, 1);
+    assert.match(bwState.executions[0].errorMessage, /Year-end freeze/);
+  });
+
+  it('auto-cleans expired ONCE tags when autoCleanupOneTimeTags is true', async () => {
+    const patches = [];
+    const api = {
+      listProjects: async () => [{ id: 'p1', name: 'Prod' }],
+      listClusters: async () => [
+        {
+          name: 'c1',
+          stateName: 'IDLE',
+          paused: false,
+          tags: [
+            { key: 'env', value: 'dev' },
+            { key: 'sched_old_launch', value: 'ONCE 2026-12-10 08.00@scale M40' },
+            { key: 'sched_keep', value: 'DAILY 20.00@pause' }
+          ],
+          replicationSpecs: [
+            { regionConfigs: [{ providerName: 'AWS', regionName: 'US_EAST_1', priority: 7, electableSpecs: { instanceSize: 'M10', nodeCount: 3 } }] }
+          ]
+        }
+      ],
+      patchCluster: async (pid, name, payload) => { patches.push(payload); return {}; }
+    };
+    await runScheduler({
+      api,
+      stateStore: createMockStateStore(),
+      config: { dryRun: false, autoCleanupOneTimeTags: true },
+      now: new Date('2026-12-11T10:05:00Z')
+    });
+    assert.equal(patches.length, 1);
+    assert.deepEqual(patches[0].tags.map((t) => t.key), ['env', 'sched_keep']);
+  });
+
+  it('scales dedicated Atlas Search nodes and falls back on capacity error', async () => {
+    const attemptedSearchTiers = [];
+    const api = {
+      listProjects: async () => [{ id: 'p1', name: 'Prod' }],
+      listClusters: async () => [
+        {
+          name: 'c1',
+          stateName: 'IDLE',
+          paused: false,
+          tags: [{ key: 'sched_search_up', value: 'DAILY 08.00@scale search +1' }],
+          replicationSpecs: [
+            { regionConfigs: [{ providerName: 'AWS', regionName: 'US_EAST_1', priority: 7, electableSpecs: { instanceSize: 'M30', nodeCount: 3 } }] }
+          ]
+        }
+      ],
+      getSearchDeployment: async () => ({ specs: [{ instanceSize: 'S20_HIGHCPU_NVME', nodeCount: 2 }] }),
+      patchSearchDeployment: async (pid, name, payload) => {
+        const tier = payload.specs[0].instanceSize;
+        attemptedSearchTiers.push(tier);
+        if (tier === 'S30_HIGHCPU_NVME') throw new Error('Atlas Admin API error (503): OUT_OF_CAPACITY');
+        return {};
+      },
+      patchCluster: async () => { throw new Error('should call patchSearchDeployment, not patchCluster'); }
+    };
+    const stateStore = createMockStateStore();
+    const res = await runScheduler({
+      api,
+      stateStore,
+      config: { dryRun: false },
+      now: new Date('2026-12-11T08:05:00Z')
+    });
+    assert.equal(res.actionsApplied, 1);
+    assert.equal(res.errorCount, 0);
+    assert.deepEqual(attemptedSearchTiers, ['S30_HIGHCPU_NVME', 'S40_HIGHCPU_NVME']);
+  });
 });

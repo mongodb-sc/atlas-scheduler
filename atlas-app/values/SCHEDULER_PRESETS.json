@@ -6,11 +6,11 @@
       { "name": "dev_resume", "when": "MON-FRI 07.30", "action": "resume" }
     ]
   },
-  "enable_pitr": {
-    "type": "patch",
-    "payload": {
-      "backupEnabled": true,
-      "pitEnabled": true
-    }
+  "weekday_scale": {
+    "type": "profile",
+    "rules": [
+      { "name": "peak_up", "when": "MON-FRI 08.00", "action": "scale +2" },
+      { "name": "off_hours_down", "when": "MON-FRI 19.00", "action": "scale -2" }
+    ]
   }
 }

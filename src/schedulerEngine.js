@@ -1,7 +1,7 @@
 'use strict';
 
-const { DEFAULT_CONFIG, stepInstanceTier } = require('./constants');
-const { formatLocalTimestamp } = require('./timezone');
+const { DEFAULT_CONFIG, stepInstanceTier, stepSearchTier } = require('./constants');
+const { formatLocalTimestamp, localToUtcDate } = require('./timezone');
 const { parseClusterTags } = require('./tagParser');
 const {
   getEvaluationWindow,
@@ -9,7 +9,7 @@ const {
   resolveConflicts,
   generateUpcomingEvents
 } = require('./scheduleEvaluator');
-const { buildClusterPatch, isDedicatedCluster } = require('./patchBuilder');
+const { buildClusterPatch, buildSearchDeploymentPatch, isDedicatedCluster } = require('./patchBuilder');
 const { validateActionAgainstPolicy, redactSecrets } = require('./securityPolicy');
 const { sendWebhookNotification } = require('./notifier');
 
@@ -32,6 +32,52 @@ function shouldIncludeCluster(clusterName, config) {
     return false;
   }
   return true;
+}
+
+function resolveSnoozeUntilDate(parsed) {
+  if (!parsed || !parsed.snoozeUntil) return null;
+  const s = parsed.snoozeUntil;
+  return localToUtcDate(
+    { year: s.year, month: s.month, day: s.day, hour: s.hour, minute: s.minute },
+    s.timezone || parsed.timezone || 'UTC'
+  );
+}
+
+function findActiveBlackout(nowDate, config) {
+  const list = (config && Array.isArray(config.blackoutWindows)) ? config.blackoutWindows : [];
+  const t = nowDate.getTime();
+  for (let i = 0; i < list.length; i++) {
+    const bw = list[i];
+    if (!bw || !bw.start || !bw.end) continue;
+    const startMs = new Date(bw.start).getTime();
+    const endMs = new Date(bw.end).getTime();
+    if (!isNaN(startMs) && !isNaN(endMs) && t >= startMs && t < endMs) {
+      return bw;
+    }
+  }
+  return null;
+}
+
+function isSearchScaleAction(action) {
+  return Boolean(action && action.type === 'scale' && (action.searchInstanceSize || action.searchTierDelta || action.searchNodes !== undefined));
+}
+
+function findExpiredOnceTagKeys(parsed, windowStart) {
+  const expired = [];
+  const startMs = windowStart.getTime();
+  for (let i = 0; i < parsed.rules.length; i++) {
+    const r = parsed.rules[i];
+    if (!r.tagKey || r.isPreset || !r.schedule || r.schedule.type !== 'ONCE') continue;
+    const s = r.schedule;
+    const targetUtc = localToUtcDate(
+      { year: s.year, month: s.month, day: s.day, hour: s.hour, minute: s.minute },
+      s.timezone || parsed.timezone || 'UTC'
+    );
+    if (targetUtc && targetUtc.getTime() < startMs) {
+      expired.push(r.tagKey);
+    }
+  }
+  return expired;
 }
 
 function classifyTierPatchError(msg) {
@@ -103,6 +149,12 @@ function stepActionForFallback(action, step) {
   } else if (next.analyticsInstanceSize) {
     const stepped = stepInstanceTier(next.analyticsInstanceSize, step);
     if (stepped) next.analyticsInstanceSize = stepped;
+  }
+  if (next.searchTierDelta) {
+    next.searchTierDelta += step;
+  } else if (next.searchInstanceSize) {
+    const stepped = stepSearchTier(next.searchInstanceSize, step);
+    if (stepped) next.searchInstanceSize = stepped;
   }
   return next;
 }
@@ -181,11 +233,30 @@ async function runScheduler(opts) {
       }
       if (!parsed.enabled || parsed.rules.length === 0) continue;
 
+      const effectiveDryRun = parsed.dryRun !== null ? parsed.dryRun : Boolean(config.dryRun);
+
+      // Auto-cleanup of expired ONCE tags (when enabled, cluster is IDLE, and not dry-run)
+      if (config.autoCleanupOneTimeTags && !effectiveDryRun && (!cluster.stateName || cluster.stateName === 'IDLE')) {
+        const expiredKeys = findExpiredOnceTagKeys(parsed, win.windowStart);
+        if (expiredKeys.length > 0) {
+          const remainingTags = (cluster.tags || []).filter(function (t) {
+            return expiredKeys.indexOf(String(t.key || '').trim()) === -1;
+          });
+          try {
+            await api.patchCluster(proj.id, cluster.name, { tags: remainingTags });
+            cluster.tags = remainingTags;
+          } catch (cleanErr) {
+            warnings.push(proj.name + '/' + cluster.name + ': failed to clean expired ONCE tags: ' + cleanErr.message);
+          }
+        }
+      }
+
       const matched = evaluateRulesForWindow(parsed.rules, win, parsed.timezone);
       if (matched.length === 0) continue;
 
+      const snoozeUntilDate = resolveSnoozeUntilDate(parsed);
+      const activeBlackout = findActiveBlackout(now, config);
       const resolved = resolveConflicts(matched);
-      const effectiveDryRun = parsed.dryRun !== null ? parsed.dryRun : Boolean(config.dryRun);
 
       for (let r = 0; r < resolved.length; r++) {
         const rule = resolved[r];
@@ -207,6 +278,22 @@ async function runScheduler(opts) {
           scheduleType: rule.schedule.type === 'ONCE' ? 'one-time' : 'recurring',
           status: 'skipped'
         };
+
+        // Snooze & blackout checks
+        if (snoozeUntilDate && now.getTime() < snoozeUntilDate.getTime()) {
+          execRecord.status = 'skipped';
+          execRecord.errorMessage = 'Cluster snoozed until ' + snoozeUntilDate.toISOString();
+          skippedCount += 1;
+          executions.push(execRecord);
+          continue;
+        }
+        if (activeBlackout) {
+          execRecord.status = 'skipped';
+          execRecord.errorMessage = 'Active blackout window' + (activeBlackout.reason ? ': ' + activeBlackout.reason : '');
+          skippedCount += 1;
+          executions.push(execRecord);
+          continue;
+        }
 
         // Guardrails
         if (!isDedicatedCluster(cluster)) {
@@ -231,11 +318,88 @@ async function runScheduler(opts) {
           continue;
         }
 
-        const policy = validateActionAgainstPolicy(rule.action, config, cluster);
+        const policy = validateActionAgainstPolicy(rule.action, config, cluster, parsed.bounds);
         if (!policy.allowed) {
           execRecord.status = 'skipped';
           execRecord.errorMessage = 'Blocked by security policy: ' + policy.reason;
           skippedCount += 1;
+          executions.push(execRecord);
+          continue;
+        }
+
+        // Dedicated Atlas Search node scaling (separate Atlas endpoint)
+        if (isSearchScaleAction(rule.action) && typeof api.getSearchDeployment === 'function' && typeof api.patchSearchDeployment === 'function') {
+          let searchDeployment = null;
+          try {
+            searchDeployment = await api.getSearchDeployment(proj.id, cluster.name);
+          } catch (sErr) {
+            execRecord.status = 'error';
+            execRecord.errorMessage = 'Failed to fetch search deployment: ' + sErr.message;
+            errorCount += 1;
+            executions.push(execRecord);
+            continue;
+          }
+          const searchBuilt = buildSearchDeploymentPatch(searchDeployment, rule.action);
+          execRecord.actionSummary = searchBuilt.summary;
+          execRecord.patchPayload = redactSecrets(searchBuilt.patch);
+          execRecord.diff = redactSecrets(searchBuilt.diff);
+          if (searchBuilt.isNoOp) {
+            execRecord.status = 'skipped';
+            execRecord.errorMessage = 'No-op: search deployment already in desired state';
+            skippedCount += 1;
+            executions.push(execRecord);
+            continue;
+          }
+          if (effectiveDryRun) {
+            execRecord.status = 'dry_run';
+            dryRunCount += 1;
+            executions.push(execRecord);
+            continue;
+          }
+          try {
+            let activeAction = rule.action;
+            let activeBuilt = searchBuilt;
+            const searchDir = rule.action.searchTierDelta ? (rule.action.searchTierDelta > 0 ? 1 : -1) : 1;
+            const fallbackAttempts = [];
+            for (let attempt = 0; attempt < 10; attempt++) {
+              try {
+                await api.patchSearchDeployment(proj.id, cluster.name, activeBuilt.patch);
+                execRecord.actionSummary = activeBuilt.summary;
+                execRecord.patchPayload = redactSecrets(activeBuilt.patch);
+                execRecord.diff = redactSecrets(activeBuilt.diff);
+                if (fallbackAttempts.length > 0) execRecord.fallbackAttempts = fallbackAttempts;
+                execRecord.status = 'applied';
+                actionsApplied += 1;
+                newLockKeys.push(lockKey);
+                lockSet[lockKey] = true;
+                break;
+              } catch (err) {
+                const errKind = classifyTierPatchError(err.message);
+                const stepDir = getFallbackStepDirection(searchDir, errKind);
+                if (!stepDir) {
+                  if (fallbackAttempts.length > 0) execRecord.fallbackAttempts = fallbackAttempts;
+                  throw err;
+                }
+                fallbackAttempts.push({ summary: activeBuilt.summary, reason: errKind, error: err.message });
+                const nextAction = stepActionForFallback(activeAction, stepDir);
+                if (searchDir < 0 && activeAction.searchTierDelta && nextAction.searchTierDelta === 0) {
+                  execRecord.fallbackAttempts = fallbackAttempts;
+                  throw new Error(err.message + ' (no lower search tier with capacity available)');
+                }
+                const nextBuilt = buildSearchDeploymentPatch(searchDeployment, nextAction);
+                if (nextBuilt.isNoOp || JSON.stringify(nextBuilt.patch) === JSON.stringify(activeBuilt.patch)) {
+                  execRecord.fallbackAttempts = fallbackAttempts;
+                  throw new Error(err.message + ' (no further search tier available on ladder)');
+                }
+                activeAction = nextAction;
+                activeBuilt = nextBuilt;
+              }
+            }
+          } catch (err) {
+            execRecord.status = 'error';
+            execRecord.errorMessage = err.message;
+            errorCount += 1;
+          }
           executions.push(execRecord);
           continue;
         }
@@ -297,7 +461,7 @@ async function runScheduler(opts) {
                 execRecord.fallbackAttempts = fallbackAttempts;
                 throw new Error(err.message + ' (no lower tier with capacity available)');
               }
-              const nextPolicy = validateActionAgainstPolicy(nextAction, config, cluster);
+              const nextPolicy = validateActionAgainstPolicy(nextAction, config, cluster, parsed.bounds);
               if (!nextPolicy.allowed) {
                 execRecord.fallbackAttempts = fallbackAttempts;
                 throw new Error(err.message + ' (fallback stopped by policy: ' + nextPolicy.reason + ')');
@@ -350,6 +514,7 @@ async function runScheduler(opts) {
         webhookUrl: opts.webhookUrl,
         webhookMode: config.webhookMode,
         summary: runSummary,
+        executions: executions,
         http: opts.http
       });
     } catch (e) {
@@ -396,14 +561,22 @@ async function previewUpcomingEvents(opts) {
       if (!parsed.enabled || parsed.rules.length === 0) continue;
       clustersWithSchedules += 1;
 
+      const snoozeUntilDate = resolveSnoozeUntilDate(parsed);
       const upcoming = generateUpcomingEvents(parsed.rules, now, days, parsed.timezone);
       for (let u = 0; u < upcoming.length; u++) {
         const ev = upcoming[u];
         const built = buildClusterPatch(cluster, ev.rule.action);
-        const policy = validateActionAgainstPolicy(ev.rule.action, config, cluster);
+        const policy = validateActionAgainstPolicy(ev.rule.action, config, cluster, parsed.bounds);
         const evWarnings = [];
 
         if (!policy.allowed) evWarnings.push('Security policy would block: ' + policy.reason);
+        if (snoozeUntilDate && ev.timestampUtc.getTime() < snoozeUntilDate.getTime()) {
+          evWarnings.push('Cluster snoozed until ' + snoozeUntilDate.toISOString());
+        }
+        const bw = findActiveBlackout(ev.timestampUtc, config);
+        if (bw) {
+          evWarnings.push('Falls inside blackout window' + (bw.reason ? ': ' + bw.reason : ''));
+        }
         if (!isDedicatedCluster(cluster)) evWarnings.push('Shared/Free/Flex cluster cannot be mutated');
         if (cluster.paused && ev.rule.action.type !== 'resume' && ev.rule.action.type !== 'pause') {
           evWarnings.push('Cluster is currently paused; ensure a resume runs before this event');

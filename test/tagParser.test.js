@@ -141,4 +141,32 @@ describe('tagParser', () => {
     assert.equal(byName.an_rel.analyticsTierDelta, -1);
     assert.equal(byName.an_word.analyticsTierDelta, 2);
   });
+
+  it('parses snooze_until, per-cluster min/max tier bounds, and search node scaling tags', () => {
+    const tags = [
+      { key: 'sched_tz', value: 'Asia_Kolkata' },
+      { key: 'sched_snooze_until', value: '2026-12-26 00.00' },
+      { key: 'sched_min_tier', value: 'M20' },
+      { key: 'sched_max_tier', value: 'M60' },
+      { key: 'sched_analytics_min_tier', value: 'M10' },
+      { key: 'sched_analytics_max_tier', value: 'M40' },
+      { key: 'sched_s_abs', value: 'DAILY 08.00@scale search S30_HIGHCPU_NVME;search_nodes 4' },
+      { key: 'sched_s_rel', value: 'DAILY 20.00@scale search down 1' }
+    ];
+    const parsed = parseClusterTags(tags, {});
+    assert.equal(parsed.warnings.length, 0);
+    assert.equal(parsed.snoozeUntil.year, 2026);
+    assert.equal(parsed.snoozeUntil.day, 26);
+    assert.deepEqual(parsed.bounds, {
+      minTier: 'M20',
+      maxTier: 'M60',
+      analyticsMinTier: 'M10',
+      analyticsMaxTier: 'M40'
+    });
+    const byName = {};
+    parsed.rules.forEach((r) => { byName[r.name] = r.action; });
+    assert.equal(byName.s_abs.searchInstanceSize, 'S30_HIGHCPU_NVME');
+    assert.equal(byName.s_abs.searchNodes, 4);
+    assert.equal(byName.s_rel.searchTierDelta, -1);
+  });
 });

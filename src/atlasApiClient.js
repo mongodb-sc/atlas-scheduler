@@ -127,6 +127,12 @@ function createAtlasApiClient(opts) {
     },
     patchCluster: function (projectId, clusterName, payload) {
       return request('PATCH', '/groups/' + projectId + '/clusters/' + encodeURIComponent(clusterName), payload);
+    },
+    getSearchDeployment: function (projectId, clusterName) {
+      return request('GET', '/groups/' + projectId + '/clusters/' + encodeURIComponent(clusterName) + '/search/deployment');
+    },
+    patchSearchDeployment: function (projectId, clusterName, payload) {
+      return request('PATCH', '/groups/' + projectId + '/clusters/' + encodeURIComponent(clusterName) + '/search/deployment', payload);
     }
   };
 }

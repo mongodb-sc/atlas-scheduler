@@ -23,6 +23,7 @@ const DEFAULT_CONFIG = {
   maxInstanceSize: 'M80',
   maxDiskSizeGB: 2048,
   autoCleanupOneTimeTags: false,
+  blackoutWindows: [],
   auditRetentionDays: 90,
   webhookMode: 'actions_and_errors', // 'errors_only' | 'actions_and_errors' | 'all' | 'off'
   maxRuntimeSeconds: 240,
@@ -67,6 +68,16 @@ const DEDICATED_R_TIERS = [
   'R40', 'R50', 'R60', 'R80', 'R200', 'R300', 'R400', 'R700'
 ];
 
+const SEARCH_HIGHCPU_TIERS = [
+  'S20_HIGHCPU_NVME', 'S30_HIGHCPU_NVME', 'S40_HIGHCPU_NVME',
+  'S50_HIGHCPU_NVME', 'S60_HIGHCPU_NVME', 'S80_HIGHCPU_NVME'
+];
+
+const SEARCH_LOWCPU_TIERS = [
+  'S30_LOWCPU_NVME', 'S40_LOWCPU_NVME', 'S50_LOWCPU_NVME', 'S60_LOWCPU_NVME',
+  'S80_LOWCPU_NVME', 'S90_LOWCPU_NVME', 'S100_LOWCPU_NVME', 'S110_LOWCPU_NVME'
+];
+
 const INSTANCE_TIER_ORDER = [
   'M0', 'M2', 'M5', 'FLEX'
 ].concat(DEDICATED_M_TIERS, DEDICATED_R_TIERS);
@@ -85,12 +96,27 @@ function stepInstanceTier(currentTier, delta) {
   return ladder[nextIdx] + (isNvme ? '_NVME' : '');
 }
 
+function stepSearchTier(currentTier, delta) {
+  if (!currentTier || !delta) return null;
+  const upper = String(currentTier).toUpperCase();
+  const ladder = SEARCH_HIGHCPU_TIERS.indexOf(upper) !== -1
+    ? SEARCH_HIGHCPU_TIERS
+    : (SEARCH_LOWCPU_TIERS.indexOf(upper) !== -1 ? SEARCH_LOWCPU_TIERS : null);
+  if (!ladder) return null;
+  const idx = ladder.indexOf(upper);
+  const nextIdx = Math.max(0, Math.min(ladder.length - 1, idx + delta));
+  return ladder[nextIdx];
+}
+
 module.exports = {
   DEFAULT_CONFIG,
   APP_SERVICES_REGIONS,
   OUTBOUND_IP_DOCS_URL,
   DEDICATED_M_TIERS,
   DEDICATED_R_TIERS,
+  SEARCH_HIGHCPU_TIERS,
+  SEARCH_LOWCPU_TIERS,
   INSTANCE_TIER_ORDER,
-  stepInstanceTier
+  stepInstanceTier,
+  stepSearchTier
 };
