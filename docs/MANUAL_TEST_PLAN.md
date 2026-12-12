@@ -15,14 +15,14 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 43 |
-| Passed | 24 |
+| Passed | 26 |
 | Partial Pass | 6 (`T10`, `T14`, `T20`, `T30`, `T31`, `T34`) |
 | Failed | 0 |
 | In progress | 0 |
 | Untested | 0 |
 | Blocked / N/A | 0 |
-| Not started | 13 |
-| **Coverage** | **24 / 43 passed (56%), 6 partial (70% exercised)** |
+| Not started | 11 |
+| **Coverage** | **26 / 43 passed (60%), 6 partial (74% exercised)** |
 
 ---
 
@@ -53,8 +53,8 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T19` | P1 | 4 — Scaling | Live relative scale (`scale +1` / `scale -1` / `scale down 1`) & scale back to `M10` | Pass | 1.0.13 | `sched_p1_rel_down = scale down 1@ONCE 2026-12-11 21.35` | Run `run_1797004800560_1061` (2026-12-11 21:30 IST): `p1_rel_down` `applied`, action `Scale cluster to M10`. `test-m10` M20 → M10, IDLE |
 | `T20` | P1 | 4 — Scaling | Per-cluster scale bounds (`sched_min_tier`, `sched_max_tier`) & no-op detection (already at tier) | Partial Pass | 1.0.13 | `sched_min_tier = M10`; `sched_max_tier = M20`; `sched_t20_clamp = scale M30@ONCE 2026-12-11 22.05`; `sched_t20_noop_at_m20 = scale M20@ONCE 2026-12-11 22.50` | Max bound: run `run_1797006600004_5497` (22:00 IST) `t20_clamp` `skipped`, `Blocked by security policy: Target instanceSize "M30" exceeds max bound "M20"`, no PATCH. No-op: run `run_1797009300012_4356` (22:45 IST) `t20_noop_at_m20` `skipped`, `No-op: cluster already in desired state`, cluster IDLE at M20. Min bound not exercised. An earlier no-op rule (`scale M20` at 22:20 IST, `t20_noop`) ran while the cluster was at M10, so it applied M10 → M20 and is not a valid no-op result |
 | `T21` | P2 | 4 — Scaling | Compute auto-scaling (`autoscale M10-M30`, `autoscale off`), `disk`, `nodes`, `region` filter | Pass | 1.0.13, 1.0.16 | `sched_t21_autoscale_on = scale M10;autoscale M10-M30@ONCE 2026-12-11 23.05`; `sched_t21_autoscale_off = scale M10;autoscale off@ONCE 2026-12-12 00.05` | Autoscale on: run `run_1797010200002_9467` (2026-12-11 23:00 IST, 1.0.13) `applied`, `test-m10` autoscale M10-M30. Autoscale off: run `run_1797013800028_3088` (2026-12-12 00:00 IST, 1.0.16) `applied`, `errorCount: 0`, `test-m10` `autoScaling.compute.enabled: false`, `scaleDownEnabled: false`. Preview only (in-memory tags, not applied): `disk 20` → `diskSizeGB` 20; `nodes 5` → electable 3 → 5; `region AP_SOUTH_1` applies to the AP_SOUTH_1 config; `region US_EAST_1` is a no-op |
-| `T22` | P3 | 4 — Scaling | Analytics-only tier scaling (`scale analytics M20` / `scale analytics +1` or 0-node skip) | Not started | — | — | — |
-| `T23` | P3 | 4 — Scaling | Dedicated Atlas Search node scaling (`scale search +1` / `scale search_nodes`) | Not started | — | — | — |
+| `T22` | P3 | 4 — Scaling | Analytics-only tier scaling (`scale analytics M20` / `scale analytics +1` or 0-node skip) | Pass | 1.0.17 | `sched_t22_analytics = scale analytics M20@ONCE 2026-12-12 01.05` | Added 1 `M10` analytics node in `AP_SOUTH_1` on `test-m10`. Run `run_1797017400003_7303` (2026-12-12 01:00 IST, 1.0.17) `applied` `Scale analytics tier to M20`; `test-m10` analytics scaled `M10` → `M20` while electable stayed `M10` |
+| `T23` | P3 | 4 — Scaling | Dedicated Atlas Search node scaling (`scale search +1` / `scale search_nodes`) | Pass | 1.0.17 | `sched_t23_search = scale search +1@ONCE 2026-12-12 00.50` | Added 2 `S20_HIGHCPU_NVME` dedicated Search nodes on `test-m10`. Run `run_1797016500005_7708` (2026-12-12 00:45 IST, 1.0.17) `applied` `Scale search tier to S30_HIGHCPU_NVME`; Search deployment reached `IDLE` at `S30_HIGHCPU_NVME` × 2. Search deployment deleted afterward |
 | `T24` | P1 | 5 — Lifecycle | Live `pause` (`ONCE ...@pause`) & paused-cluster guardrail (scale/patch while paused skipped) | Not started | — | — | — |
 | `T25` | P1 | 5 — Lifecycle | Live `resume` (`ONCE ...@resume`) & verify cluster returns to `IDLE` | Not started | — | — | — |
 | `T26` | P2 | 5 — Lifecycle | Post-resume 60-minute pause cooldown handled gracefully without crashing run | Not started | — | — | — |
@@ -358,6 +358,7 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-12 01:00 | `T22`, `T23` | Pass | Provisioned 1 `M10` analytics node and 2 `S20_HIGHCPU_NVME` dedicated Search nodes on `test-m10`. `T23`: 00:45 IST run `run_1797016500005_7708` (1.0.17) applied `scale search +1` (`S20_HIGHCPU_NVME` → `S30_HIGHCPU_NVME`, reached `IDLE`; Search deployment deleted afterward). `T22`: 01:00 IST run `run_1797017400003_7303` (1.0.17) applied `scale analytics M20` (`M10` → `M20` while electable stayed `M10`) |
 | 2026-12-12 00:00 | `T21` | Pass | 1.0.16 deployed (draft `6b1c3e5a57a2ecd8e0b824e8`, 23:48 IST) after 1.0.15 failed the 23:45 IST off run (`run_1797012900031_6923`) with Atlas 400 `max instance size must be unset when auto-scaling is disabled`. 00:00 IST run `run_1797013800028_3088` applied `t21_autoscale_off` (`errorCount: 0`); `test-m10` `autoScaling.compute.enabled: false`, `scaleDownEnabled: false`. Preview checks for `disk`, `nodes`, and `region` passed earlier (not applied live) |
 | 2026-12-11 23:30 | `T21` | Untested | 1.0.14 deployed (draft `6b1c39558dfc24af6bc4c673`, 23:27 IST). 23:30 IST autoscale-off run `run_1797012000035_1647` failed with 400 `min instance size must be unset when scale down is disabled`. Second fix in working tree (not committed or deployed). Off rule removed from `test-m10` to stop retries |
 | 2026-12-11 23:25 | `T21` | Untested | 23:00 IST autoscale on applied. 23:15 IST autoscale off failed (Atlas 400: down-scaling needs autoscale enabled, because `scaleDownEnabled` stayed true). Fixed in 1.0.14 (`scaleDownEnabled` set to false when disabling). Off step needs re-run. Preview checks for disk, nodes and region passed (not applied live) |
