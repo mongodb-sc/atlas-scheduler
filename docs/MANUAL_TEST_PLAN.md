@@ -15,14 +15,14 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | Metric | Count |
 |---|---|
 | Total test cases | 43 |
-| Passed | 26 |
+| Passed | 27 |
 | Partial Pass | 6 (`T10`, `T14`, `T20`, `T30`, `T31`, `T34`) |
 | Failed | 0 |
 | In progress | 0 |
 | Untested | 0 |
 | Blocked / N/A | 0 |
-| Not started | 11 |
-| **Coverage** | **26 / 43 passed (60%), 6 partial (74% exercised)** |
+| Not started | 10 |
+| **Coverage** | **27 / 43 passed (63%), 6 partial (77% exercised)** |
 
 ---
 
@@ -74,7 +74,7 @@ This is the living end-to-end manual test plan for validating **every feature** 
 | `T39` | P3 | 9 — Upgrade | Rollback path (Atlas Deployment History or `git checkout <prev>` + `npm run upgrade`) | Not started | — | — | — |
 | `T40` | P0 | 10 — Teardown | Terminate `test-m10` and clean up `scheduler-e2e-test` | Not started | — | — | — |
 | `T41` | P0 | 10 — Teardown | Rotate/revoke Org Owner key, exposed webhooks, temporary DB user & `~/.atlas-scheduler-state-uri` | Not started | — | — | — |
-| `T42` | P1 | 4 — Scaling | Bounded catch-up (`catchUpWindowMinutes`): partial failure retries only failed actions next cycle; succeeded actions locked and never retried | Not started | — | — | — |
+| `T42` | P1 | 4 — Scaling | Bounded catch-up (`catchUpWindowMinutes`): partial failure retries only failed actions next cycle; succeeded actions locked and never retried | Pass | 1.0.17 | `sched_t42_catchup = scale M20@ONCE 2026-12-12 09.20` | Set 25 minutes in the past (inside `catchUpWindowMinutes: 60`, no prior lock). 09:45 IST run `run_1797048900039_7405` (1.0.17) caught up (`isCatchUp: true`, `scheduledBucketKey: 2026-12-12T03:45`, `status: applied`, `Scale cluster to M20`) and wrote lock `6b1bdad228fdc80003e44e1f:test-m10:t42_catchup:2026-12-12T03:45`. 10:00 IST run `run_1797049800525_7109` did not retry (`actionsApplied: 0`, total execution count 1) |
 
 **Version** is the scheduler release that produced the result. **Tested tags** are the exact key and value used on `test-m10`.
 
@@ -358,6 +358,7 @@ Add one line per completed test or session (newest first).
 
 | Date (IST) | Test ID(s) | Result | Notes |
 |---|---|---|---|
+| 2026-12-12 10:00 | `T42` | Pass | Removed analytics node (`nodeCount: 0`) on `test-m10`. Armed `sched_t42_catchup = scale M20@ONCE 2026-12-12 09.20` (25 min in the past, inside `catchUpWindowMinutes: 60`). 09:45 IST run `run_1797048900039_7405` (1.0.17) caught up (`isCatchUp: true`, `scheduledBucketKey: 2026-12-12T03:45`, `applied`, scaled `test-m10` M10 → M20) and wrote the bucket lock. 10:00 IST run `run_1797049800525_7109` did not retry (`actionsApplied: 0`, execution count 1). Phase 4 complete; restored `dryRun: true` and scaled `test-m10` back to `M10` |
 | 2026-12-12 01:00 | `T22`, `T23` | Pass | Provisioned 1 `M10` analytics node and 2 `S20_HIGHCPU_NVME` dedicated Search nodes on `test-m10`. `T23`: 00:45 IST run `run_1797016500005_7708` (1.0.17) applied `scale search +1` (`S20_HIGHCPU_NVME` → `S30_HIGHCPU_NVME`, reached `IDLE`; Search deployment deleted afterward). `T22`: 01:00 IST run `run_1797017400003_7303` (1.0.17) applied `scale analytics M20` (`M10` → `M20` while electable stayed `M10`) |
 | 2026-12-12 00:00 | `T21` | Pass | 1.0.16 deployed (draft `6b1c3e5a57a2ecd8e0b824e8`, 23:48 IST) after 1.0.15 failed the 23:45 IST off run (`run_1797012900031_6923`) with Atlas 400 `max instance size must be unset when auto-scaling is disabled`. 00:00 IST run `run_1797013800028_3088` applied `t21_autoscale_off` (`errorCount: 0`); `test-m10` `autoScaling.compute.enabled: false`, `scaleDownEnabled: false`. Preview checks for `disk`, `nodes`, and `region` passed earlier (not applied live) |
 | 2026-12-11 23:30 | `T21` | Untested | 1.0.14 deployed (draft `6b1c39558dfc24af6bc4c673`, 23:27 IST). 23:30 IST autoscale-off run `run_1797012000035_1647` failed with 400 `min instance size must be unset when scale down is disabled`. Second fix in working tree (not committed or deployed). Off rule removed from `test-m10` to stop retries |
